@@ -44,7 +44,8 @@
   E.sharedWho = i => i.doneBy && i.doneBy.length ? ` · ${esc(i.doneBy.join(', '))}` : '';
   E.reportMembers = r => r.members ? `<div class="card" style="margin-top:18px"><h2>스터디원별 현황 <span class="mut">(스터디장만 보여요)</span></h2><table class="tbl"><tr><th>이름</th><th>출석</th><th>과제</th><th>공부 시간</th><th>공용 체크</th></tr>${r.members.map(x => `<tr><td>${esc(x.name)}</td><td>${x.attendance.rate == null ? '-' : x.attendance.rate + '%'} <span class="mut">(${x.attendance.attended}/${x.attendance.meetings})</span></td><td>${x.assignments.submitted}/${x.assignments.total}</td><td>${G.hm(x.studySeconds)}</td><td>${x.checklist.sharedDone}/${x.checklist.sharedTotal}</td></tr>`).join('')}</table></div>` : '';
   E.memberPanelTop = () => '<div id="reqBox"></div>';
-  E.memberRowAction = m => m.role === 'leader' ? '' : `<button class="btn o sm" data-act="transfer" data-id="${m.userId}" data-n="${esc(m.name)}">양도</button>`;
+  E.memberRowAction = m => m.role === 'leader' ? '' : `<button class="btn o sm" data-act="transfer" data-id="${m.userId}" data-n="${esc(m.name)}">양도</button><button class="btn o sm" style="color:#d2453d" data-act="kick" data-id="${m.userId}" data-n="${esc(m.name)}">퇴출</button>`;
+  E.memberPanelBottom = () => '<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)"><div class="mut" style="margin-bottom:6px">위험 구역</div><button class="btn o" style="color:#d2453d" data-act="delStudy">스터디 삭제</button></div>';
 
   /* 스터디 설정 창이 열리면 가입 요청을 불러와요 */
   const _panel = A.members;
@@ -85,6 +86,15 @@
     async transfer(el) {
       if (!(await G.confirm(`${el.dataset.n}님에게 스터디장을 양도할까요? 양도하면 나는 스터디원이 돼요.`, '양도'))) return;
       await G.post(P('/transfer-leader'), { userId: id(el) }); G.setStudy({ id: S.sid, role: 'member', name: S.study.name }); G.toast('스터디장을 양도했어요'); setTimeout(() => { location.href = 'member.html'; }, 700);
+    },
+    async kick(el) {
+      if (!(await G.confirm(`${el.dataset.n}님을 스터디에서 퇴출할까요? 이 스터디원의 개인 체크리스트와 공용 체크 기록이 지워지고, 다시 들어오려면 승인이 필요해요.`, '퇴출'))) return;
+      await G.del(P('/members/' + id(el))); G.toast(`${el.dataset.n}님을 퇴출했어요`); await G.reopenPanel(); G.refresh();
+    },
+    delStudy() {
+      const name = S.study.name, m = G.modal(`<h3 style="color:#d2453d">스터디 삭제</h3><p>'<b>${esc(name)}</b>' 스터디의 일정, 출석, 과제, 제출물, 자료, 공지, 체크리스트가 <b>모두 영구 삭제</b>되고 되돌릴 수 없어요. 스터디원은 모두 스터디에서 나가게 돼요.</p><label for="dn">계속하려면 스터디 이름을 그대로 입력해 주세요</label><input id="dn" type="text" autocomplete="off"><div id="derr" class="mut" style="color:#d2453d;min-height:20px" role="alert"></div><div class="row" style="justify-content:flex-end"><button class="btn o" data-close>취소</button><button class="btn" id="dok" style="background:#d2453d" disabled>삭제하기</button></div>`);
+      const inp = m.querySelector('#dn'), ok = m.querySelector('#dok'); inp.addEventListener('input', () => { ok.disabled = inp.value.trim() !== name; });
+      ok.onclick = async () => { ok.disabled = true; try { await G.del(P('')); G.setStudy(null); m.close(); G.toast('스터디를 삭제했어요'); setTimeout(() => { location.href = 'index.html'; }, 700); } catch (e) { m.querySelector('#derr').textContent = e.message; ok.disabled = false; } };
     },
     async nudge(el) { await G.busy(el, async () => { await G.post(P(`/members/${id(el)}/nudge`)); G.toast(`${el.dataset.n}님에게 응원 알림을 보냈어요`); }); }
   });

@@ -233,7 +233,8 @@
       <div class="row" style="margin-top:12px;align-items:center"><div style="flex:1"><div class="mut">스터디 코드</div><div style="font-size:24px;font-weight:700;letter-spacing:4px">${esc(S.study.code)}</div><button class="lk" data-act="copy" data-v="${esc(S.study.code)}">코드 복사</button> · <button class="lk" data-act="copy" data-v="${esc(link)}">링크 복사</button></div><div id="qrBox" style="min-width:110px;text-align:center" class="mut">QR…</div></div>
       ${hook('memberPanelTop', S.members)}
       <h3 style="margin-top:16px">스터디원 ${S.members.length}/${S.study.maxMembers}명</h3><div class="mut" style="margin-bottom:6px">배지에 마우스를 올리면 출석률이 보여요.</div>
-      ${S.members.map(x => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">${G.badge(x, 46)}<div style="flex:1;min-width:0"><b>${esc(x.name)}</b> ${x.role === 'leader' ? '<span class="rolechip">스터디장</span>' : ''}<div class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.bio || '')}</div></div>${hook('memberRowAction', x)}</div>`).join('')}`, { side: true, noFocus: true });
+      ${S.members.map(x => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">${G.badge(x, 46)}<div style="flex:1;min-width:0"><b>${esc(x.name)}</b> ${x.role === 'leader' ? '<span class="rolechip">스터디장</span>' : ''}<div class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.bio || '')}</div></div>${hook('memberRowAction', x)}</div>`).join('')}
+      ${isLead() ? hook('memberPanelBottom') : '<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)"><button class="btn o" style="color:#d2453d" data-act="leave">스터디 탈퇴</button></div>'}`, { side: true, noFocus: true });
     G.qr(link, 110).then(svg => { const b = m.querySelector('#qrBox'); if (b) b.innerHTML = svg || '인터넷 연결 시<br>QR 표시'; });
     G._panel = m;
   }
@@ -250,6 +251,7 @@
     logout() { G.setSession(null); G.setStudy(null); location.href = 'index.html'; },
     copy: async el => { try { await navigator.clipboard.writeText(el.dataset.v); G.toast('복사했어요'); } catch (e) { G.toast('복사하지 못했어요'); } },
     members: membersPanel,
+    async leave() { if (!(await G.confirm(`'${S.study.name}' 스터디를 탈퇴할까요? 다시 들어오려면 스터디장의 승인이 필요해요.`, '탈퇴'))) return; await G.post(P('/leave')); G.setStudy(null); G.toast('스터디를 탈퇴했어요'); setTimeout(() => { location.href = 'index.html'; }, 700); },
     async bell(el) {
       const pop = $('#pop'); if (!pop.hidden) { pop.hidden = true; return; } await loadNotifs();
       const l = S.notifs.filter(x => !x.studyId || x.studyId == S.sid);

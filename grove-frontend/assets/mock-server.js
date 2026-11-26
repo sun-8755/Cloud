@@ -233,6 +233,35 @@
     notify(uid, s.id, 'transfer', `'${s.name}' 스터디의 스터디장이 되었어요.`, ''); return { ok: true };
   });
 
+  /* ---------- 퇴출 · 탈퇴 · 스터디 삭제 ---------- */
+  function removeMember(sid, uid) {
+    db.members = db.members.filter(x => !(x.studyId == sid && x.userId == uid));
+    const items = db.shared.filter(i => i.studyId == sid).map(i => i.id);
+    db.sharedChecks = db.sharedChecks.filter(x => !(x.userId == uid && items.includes(x.itemId)));
+    db.checklist = db.checklist.filter(i => !(i.studyId == sid && i.userId == uid)); // 개인 체크리스트는 본인 것이라 함께 삭제
+    db.requests = db.requests.filter(r => !(r.studyId == sid && r.userId == uid));
+  }
+  route('DELETE', '/studies/:sid/members/:uid', c => {
+    leader(c, c.p.sid); const s = getStudy(c.p.sid), uid = Number(c.p.uid);
+    if (uid === c.user.id) throw E(422, 'VALIDATION', '나 자신은 퇴출할 수 없어요. 스터디장을 양도하거나 스터디를 삭제해 주세요.');
+    if (!db.members.some(x => x.studyId == s.id && x.userId == uid)) throw E(404, 'NOT_FOUND', '스터디원을 찾을 수 없어요.');
+    removeMember(s.id, uid); notify(uid, null, 'kicked', `'${s.name}' 스터디에서 퇴출되었어요.`, ''); return { ok: true };
+  });
+  route('POST', '/studies/:sid/leave', c => {
+    const me = member(c, c.p.sid), s = getStudy(c.p.sid);
+    if (me.role === 'leader') throw E(409, 'LEADER_CANNOT_LEAVE', '스터디장은 탈퇴할 수 없어요. 먼저 스터디장을 양도하거나 스터디를 삭제해 주세요.');
+    removeMember(s.id, c.user.id); notify(s.leaderId, s.id, 'left', `${c.user.name}님이 스터디를 탈퇴했어요.`, ''); return { ok: true };
+  });
+  route('DELETE', '/studies/:sid', c => {
+    leader(c, c.p.sid); const s = getStudy(c.p.sid), sid = s.id, ids = members(sid).map(m => m.userId).filter(u => u !== c.user.id);
+    const evs = db.events.filter(e => e.studyId == sid).map(e => e.id), asg = db.assignments.filter(a => a.studyId == sid).map(a => a.id), shr = db.shared.filter(i => i.studyId == sid).map(i => i.id);
+    db.attendance = db.attendance.filter(a => !evs.includes(a.eventId)); db.submissions = db.submissions.filter(x => !asg.includes(x.assignmentId)); db.sharedChecks = db.sharedChecks.filter(x => !shr.includes(x.itemId));
+    ['events', 'memos', 'notices', 'checklist', 'shared', 'assignments', 'files', 'comments', 'logs', 'requests', 'members', 'notifications'].forEach(k => { db[k] = db[k].filter(x => x.studyId != sid); });
+    db.studies = db.studies.filter(x => x.id != sid);
+    ids.forEach(u => notify(u, null, 'study_deleted', `'${s.name}' 스터디가 삭제되었어요.`, ''));
+    return { ok: true };
+  });
+
   /* ---------- 일정·출석·메모 ---------- */
   const evView = (e, uid) => { const mc = members(e.studyId).length, ac = db.attendance.filter(a => a.eventId == e.id).length; return { id: e.id, title: e.title, date: e.date, startTime: e.startTime, endTime: e.endTime, place: e.place, description: e.description, myAttended: db.attendance.some(a => a.eventId == e.id && a.userId == uid), attendedCount: ac, memberCount: mc }; };
   const evBody = b => ({ title: str(b.title, 40, '일정 제목'), date: dateStr(b.date, '날짜'), startTime: timeStr(b.startTime, '시작 시간'), endTime: timeStr(b.endTime, '종료 시간'), place: str(b.place, 80, '장소', false), description: str(b.description, 300, '설명', false) });
