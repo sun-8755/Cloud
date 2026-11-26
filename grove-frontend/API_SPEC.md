@@ -1,4 +1,4 @@
-# 그로브(GROVE) API 명세 v1.1 (백엔드 팀용)
+# 그로브(GROVE) API 명세 v1.2 (백엔드 팀용)
 
 > 프론트엔드(`assets/mock-server.js`)가 **이 명세와 똑같은 주소·요청·응답**으로 동작하도록 만들어 두었어요.
 > 백엔드(Node.js/Express + RDS MySQL)가 이 명세대로 구현되면, `assets/config.js`에서 `USE_MOCK:false`, `API_BASE`만 바꾸면 화면이 그대로 연결돼요.
@@ -32,7 +32,7 @@
 | 401 | `UNAUTHENTICATED` / `INVALID_CREDENTIALS` | 로그인 필요 / 이메일·비밀번호 불일치 |
 | 403 | `NOT_MEMBER` `NOT_LEADER` `FORBIDDEN` `BLIND_PERIOD` `STUDY_LIMIT` | 위 권한 / 마감 전 타인 제출물 접근 / 스터디 개설·양도 한도(3개) 초과 |
 | 404 | `NOT_FOUND` `STUDY_NOT_FOUND` | 없는 대상 / 없는 스터디 코드 |
-| 409 | `EMAIL_TAKEN` `STUDY_FULL` `NOT_EVENT_DAY` `CLOSED` | 이메일 중복 / 정원 초과 / 모임 날이 아님 / 마감 후 불가 동작 |
+| 409 | `EMAIL_TAKEN` `STUDY_FULL` `NOT_EVENT_DAY` `CLOSED` `LEADER_CANNOT_LEAVE` | 이메일 중복 / 정원 초과 / 모임 날이 아님 / 마감 후 불가 동작 / 스터디장은 탈퇴 불가 |
 | 413 | `TOO_LARGE` | 파일 50MB 초과 |
 | 422 | `VALIDATION` | 입력값 오류 (`message`에 어떤 값이 문제인지 한국어로) |
 
@@ -63,6 +63,9 @@
 | `POST /studies/:sid/join-requests/:uid/approve` | 승인 → 구성원 추가 + 신청자에게 알림. 정원 초과 시 `409 STUDY_FULL`. **최초 1회만 승인**, 이후 코드로 자유 입장 | 스터디장 |
 | `POST /studies/:sid/join-requests/:uid/reject` | 거절 + 신청자에게 알림 | 스터디장 |
 | `POST /studies/:sid/transfer-leader` | 스터디장 양도 `{userId}` (대상은 구성원이어야 하고, 이미 스터디장 3개면 `403 STUDY_LIMIT`). 나는 `member`가 됨 | 스터디장 |
+| `DELETE /studies/:sid/members/:uid` | **스터디원 퇴출**. 본인(스터디장) 퇴출 시 `422 VALIDATION`, 구성원이 아니면 `404`. 해당 사용자의 구성원 정보, 가입 요청, **개인 체크리스트**, 공용 체크 기록을 삭제하고(작성한 제출물·댓글·메모·자료는 이름과 함께 그대로 둠) 본인에게 알림(`kicked`). 이후 다시 들어오려면 가입 요청과 승인이 다시 필요함 | 스터디장 |
+| `POST /studies/:sid/leave` | **스터디 탈퇴**(본인). 스터디장은 `409 LEADER_CANNOT_LEAVE`(먼저 양도하거나 스터디 삭제). 퇴출과 같은 방식으로 정리하고 스터디장에게 알림(`left`) | 구성원(스터디원) |
+| `DELETE /studies/:sid` | **스터디 삭제(폭파)**. 일정·출석·메모·공지·과제·제출물·자료·댓글·체크리스트·공부 기록·가입 요청·구성원·이 스터디 관련 알림을 모두 삭제(되돌릴 수 없음). 다른 구성원에게 알림(`study_deleted`, `studyId:null`). 화면에서는 스터디 이름을 직접 입력해야 버튼이 활성화됨 | 스터디장 |
 
 ## 3. 일정 · 출석 · 날짜 메모
 
@@ -183,7 +186,7 @@
 4. 최근 **7일간 학습 기록 없음**
 
 사유가 2개 이상이면 `severity:"high"`, 1개면 `"mid"`.
-알림 종류(`type`): `join_request, approved, rejected, transfer, assignment, feedback, nudge`.
+알림 종류(`type`): `join_request, approved, rejected, transfer, assignment, feedback, nudge, kicked, left, study_deleted`.
 
 ---
 
@@ -268,6 +271,8 @@
 4. 개인 체크리스트는 본인 것만 조회.
 5. 파일 `fileKey`는 `studies/{sid}/` 경로로 시작하고, 올린 본인의 경로인지 확인한 뒤에만 등록.
 6. 정원(최대 10명), 스터디장 3개 제한, 코드 중복 방지는 서버에서 검사.
+7. 퇴출·탈퇴·스터디 삭제 후에는 그 스터디의 모든 API가 즉시 `403 NOT_MEMBER`(삭제된 스터디는 `404`)여야 해요. 화면은 이 응답을 받으면 로그인 화면으로 돌려보내요.
+8. 스터디 삭제는 한 번의 **트랜잭션**으로 관련 테이블을 모두 지우세요(외래 키에 `ON DELETE CASCADE`를 쓰면 편해요). S3에 올라간 `studies/{sid}/` 경로의 파일 삭제는 선택 사항이에요(수업 범위에서는 생략 가능).
 
 ### 13-8. 프론트와 연결할 때 확인 순서
 1. `GET /api/v1/health`가 브라우저에서 열리는지(보안 그룹·서버 실행 확인).
