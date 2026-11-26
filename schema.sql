@@ -34,9 +34,12 @@ CREATE TABLE users (
   bio           VARCHAR(40)  NOT NULL DEFAULT '',
   status        ENUM('active','withdrawn') NOT NULL DEFAULT 'active' COMMENT 'withdrawn=회원 탈퇴(행은 남기고 표시만 바뀜)',
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  withdrawn_at  DATETIME NULL,
+  withdrawn_at  DATETIME NULL COMMENT '회원 탈퇴를 신청한 시각 (UTC)',
+  purge_at      DATETIME NULL COMMENT '개인정보 폐기 예정 시각 (UTC). 이 시각이 지나면 sp_purge_withdrawn_users 가 정보를 지워요',
+  purged_at     DATETIME NULL COMMENT '개인정보를 실제로 폐기한 시각 (UTC)',
   PRIMARY KEY (id),
-  UNIQUE KEY uq_users_email (email)
+  UNIQUE KEY uq_users_email (email),
+  KEY ix_users_purge (status, purge_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE studies (
@@ -119,7 +122,8 @@ CREATE TABLE events (
   description VARCHAR(300) NOT NULL DEFAULT '',
   PRIMARY KEY (id),
   KEY ix_events_study_date (study_id, event_date),
-  CONSTRAINT fk_events_study FOREIGN KEY (study_id) REFERENCES studies(id) ON DELETE CASCADE
+  CONSTRAINT fk_events_study FOREIGN KEY (study_id) REFERENCES studies(id) ON DELETE CASCADE,
+  CONSTRAINT ck_events_time CHECK (end_time > start_time)   -- 끝 시각이 시작보다 빠르면 저장 불가 (보완점 #9)
 ) ENGINE=InnoDB;
 
 CREATE TABLE attendance (
@@ -311,6 +315,7 @@ CREATE TABLE notifications (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY ix_noti_user (user_id, created_at),
+  KEY ix_noti_unread (user_id, is_read),                    -- 안 읽은 알림 개수 조회용 (보완점 #15)
   CONSTRAINT fk_noti_user  FOREIGN KEY (user_id)  REFERENCES users(id),
   CONSTRAINT fk_noti_study FOREIGN KEY (study_id) REFERENCES studies(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
@@ -547,6 +552,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM join_requests WHERE study_id = p_study AND user_id = p_user) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user AND status = 'active') THEN
+    DELETE FROM join_requests WHERE study_id = p_study AND user_id = p_user;   -- 탈퇴한 계정의 요청은 정리해요
+    COMMIT;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+  END IF;
   IF (SELECT COUNT(*) FROM study_members WHERE study_id = p_study AND status = 'active') >= v_max THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STUDY_FULL';
   END IF;
@@ -564,16 +574,18 @@ END$$
 CREATE PROCEDURE sp_transfer_leader(IN p_study BIGINT UNSIGNED, IN p_actor BIGINT UNSIGNED, IN p_to BIGINT UNSIGNED)
 BEGIN
   DECLARE v_name VARCHAR(20);
+  DECLARE v_lock BIGINT UNSIGNED;
   DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
 
   CALL sp_assert_member(p_study, p_actor, 1);
   IF p_to = p_actor OR NOT EXISTS (SELECT 1 FROM study_members WHERE study_id = p_study AND user_id = p_to AND status = 'active') THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'VALIDATION';
   END IF;
+  START TRANSACTION;
+  SELECT id INTO v_lock FROM users WHERE id = p_to FOR UPDATE;   -- 받는 사람 행을 잠가요: 동시에 두 곳에서 양도받아도 3개를 넘지 않아요 (보완점 #11)
   IF (SELECT COUNT(*) FROM studies WHERE leader_id = p_to AND status = 'active') >= 3 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STUDY_LIMIT';
   END IF;
-  START TRANSACTION;
   SELECT name INTO v_name FROM studies WHERE id = p_study FOR UPDATE;
   UPDATE study_members SET role = 'member' WHERE study_id = p_study AND user_id = p_actor;  -- 먼저 내려놓고
   UPDATE study_members SET role = 'leader' WHERE study_id = p_study AND user_id = p_to;     -- 넘겨요 (스터디장 1명 규칙 유지)
@@ -701,6 +713,48 @@ BEGIN
     VALUES (p_assignment, p_user, v_prev + 1, v_kind, (v_closed = 1 AND v_prev = 0), p_file_key, p_file_name, COALESCE(p_file_size,0), COALESCE(p_note,''));
   COMMIT;
   SELECT * FROM submissions WHERE id = LAST_INSERT_ID();
+END$$
+
+/* [신규] 회원 탈퇴 (계정 자체): 스터디장인 스터디가 있으면 거절(먼저 양도·해산).
+   활동 중인 스터디는 모두 '탈퇴'로 처리(개인 기록 삭제, 공유 글은 '(탈퇴한 회원)'), 가입 요청은 삭제.
+   로그인은 바로 막히고, 이메일·이름 등 개인정보는 p_retention_days 일 뒤 sp_purge_withdrawn_users 가 폐기해요.
+   ※ 보관 기간 30일은 팀 확정(11/26). 일 수는 p_retention_days 로 바꿀 수 있어요 */
+CREATE PROCEDURE sp_withdraw_user(IN p_user BIGINT UNSIGNED, IN p_retention_days INT)
+BEGIN
+  DECLARE v_study BIGINT UNSIGNED;
+  DECLARE v_days INT DEFAULT COALESCE(p_retention_days, 30);
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+
+  IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user AND status = 'active') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+  END IF;
+  IF v_days < 0 OR v_days > 3650 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'VALIDATION'; END IF;
+  IF EXISTS (SELECT 1 FROM studies WHERE leader_id = p_user AND status = 'active') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'LEADER_CANNOT_LEAVE';
+  END IF;
+  leave_loop: LOOP
+    SET v_study = NULL;
+    SELECT sm.study_id INTO v_study FROM study_members sm JOIN studies s ON s.id = sm.study_id AND s.status = 'active'
+     WHERE sm.user_id = p_user AND sm.status = 'active' ORDER BY sm.study_id LIMIT 1;
+    IF v_study IS NULL THEN LEAVE leave_loop; END IF;
+    CALL sp_leave_study(v_study, p_user);
+  END LOOP;
+  START TRANSACTION;
+  DELETE FROM join_requests WHERE user_id = p_user;
+  UPDATE users SET status = 'withdrawn', withdrawn_at = UTC_TIMESTAMP(), purge_at = UTC_TIMESTAMP() + INTERVAL v_days DAY WHERE id = p_user;
+  COMMIT;
+END$$
+
+/* [신규] 폐기 기한이 지난 탈퇴 계정의 개인정보를 지워요 (주기적으로 실행: 하루 1번 정도).
+   users 행은 공지·댓글 등이 가리키고 있어서 지우지 않고, 이메일·이름·소개·비밀번호를 지워서 익명화해요.
+   → 같은 이메일로 새로 가입해도 충돌하지 않고, 옛 정보는 남지 않아요. 폐기한 계정 수를 돌려줘요 */
+CREATE PROCEDURE sp_purge_withdrawn_users()
+BEGIN
+  UPDATE users
+     SET email = CONCAT('purged-', id, '@deleted.invalid'), name = '(탈퇴한 회원)', bio = '',
+         password_hash = '!', purged_at = UTC_TIMESTAMP()
+   WHERE status = 'withdrawn' AND purged_at IS NULL AND purge_at IS NOT NULL AND purge_at <= UTC_TIMESTAMP();
+  SELECT ROW_COUNT() AS purged;
 END$$
 
 DELIMITER ;

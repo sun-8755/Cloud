@@ -3,13 +3,13 @@
 USE grove; SET NAMES utf8mb4;
 SET @T = fn_today_kst();
 INSERT INTO users (id,email,password_hash,name,bio,created_at) VALUES
-(1,'minseo.kim@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','김민서','컴퓨터공학과 3학년 · 꾸준히 배우는 중',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(2,'jihun.lee@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','이지훈','서버리스에 푹 빠졌어요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(3,'doyun.park@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','박도윤','실습은 직접 해봐야 제맛',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(4,'subin.choi@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','최수빈','오류 해결 노트 담당',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(5,'yerin.han@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','한예린','문서 정리하는 걸 좋아해요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(6,'junho.lee@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','이준호','천천히, 끝까지',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
-(7,'haneul.jung@campus.ac.kr','$2b$10$oU.0nTENWjUumRC1UnmeouG9xgdUGdEAmYroJ3pp/k.9KhZuEKoza','정하늘','새로 합류하고 싶어요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00'));
+(1,'minseo.kim@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','김민서','컴퓨터공학과 3학년 · 꾸준히 배우는 중',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(2,'jihun.lee@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','이지훈','서버리스에 푹 빠졌어요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(3,'doyun.park@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','박도윤','실습은 직접 해봐야 제맛',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(4,'subin.choi@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','최수빈','오류 해결 노트 담당',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(5,'yerin.han@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','한예린','문서 정리하는 걸 좋아해요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(6,'junho.lee@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','이준호','천천히, 끝까지',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00')),
+(7,'haneul.jung@campus.ac.kr','$2b$10$x0s9LKYSe1TeH0eHCc0K.e.bVjjJ.z9t12/RIJuJKOW6IVHwtC2t6','정하늘','새로 합류하고 싶어요',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -90 DAY), '09:00:00'), '+09:00', '+00:00'));
 INSERT INTO studies (id,code,name,description,max_members,leader_id,created_by,created_at) VALUES (1,'CLOUD7','구름 위 새싹들','AWS 클라우드 응용',10,1,1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00'));
 INSERT INTO study_members (study_id,user_id,role,joined_at) VALUES
 (1,1,'leader',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
@@ -19,7 +19,13 @@ INSERT INTO study_members (study_id,user_id,role,joined_at) VALUES
 (1,5,'member',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
 (1,6,'member',CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00'));
 INSERT INTO join_requests (study_id,user_id,requested_at) VALUES (1,7,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -1 DAY), '21:10:00'), '+09:00', '+00:00'));
-INSERT INTO member_history (study_id,user_id,action,actor_id,created_at) VALUES (1,1,'create',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00'));
+INSERT INTO member_history (study_id,user_id,action,actor_id,created_at) VALUES
+(1,1,'create',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
+(1,2,'join',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
+(1,3,'join',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
+(1,4,'join',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
+(1,5,'join',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00')),
+(1,6,'join',1,CONVERT_TZ(TIMESTAMP(DATE_ADD(@T, INTERVAL -84 DAY), '09:00:00'), '+09:00', '+00:00'));
 INSERT INTO events (id,study_id,title,event_date,start_time,end_time,place,description) VALUES
 (1,1,'AWS 기초와 클라우드 이해',DATE_ADD(@T, INTERVAL -83 DAY),'19:00','20:30','온라인 · 화상 회의실',''),
 (2,1,'IAM · 권한 설계',DATE_ADD(@T, INTERVAL -80 DAY),'19:00','20:30','온라인 · 화상 회의실',''),
