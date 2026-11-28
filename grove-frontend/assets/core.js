@@ -41,6 +41,7 @@
     const err = (data && data.error) || {};
     const e = Object.assign(new Error(err.message || '요청을 처리하지 못했어요.'), { status, code: err.code || 'ERROR' });
     if (status === 401 && token && !/\/auth\//.test(path)) { G.setSession(null); G.setStudy(null); location.href = 'index.html?expired=1'; }
+    if ((e.code === 'NOT_MEMBER' || (status === 404 && /^\/studies\/\d+$/.test(path.split('?')[0]))) && token && !/\/auth\//.test(path) && document.body.dataset.role) { G.setStudy(null); location.href = 'index.html?removed=1'; }
     throw e;
   }
   G.api = api;

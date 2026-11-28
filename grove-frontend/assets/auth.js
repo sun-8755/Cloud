@@ -24,7 +24,7 @@
     shell(`<form id="f" novalidate>
       <h1>다시 만나 반가워요!</h1>
       <p class="mut" style="margin:0 0 6px">오늘도 함께 한 뼘 더 자라볼까요?</p>
-      ${q.get('expired') ? note('warn', '로그인 시간이 지났어요. 다시 로그인해 주세요.') : ''}
+      ${q.get('expired') ? note('warn', '로그인 시간이 지났어요. 다시 로그인해 주세요.') : ''}${q.get('removed') ? note('warn', '이 스터디에서 퇴출되었거나 스터디가 삭제되었어요. 알림에서 확인해 주세요.') : ''}
       ${msg || ''}
       ${s && s.user ? `<div class="box info" style="font-size:13px"><b>${esc(s.user.name)}님으로 로그인되어 있어요</b><button class="lk" type="button" data-act="continue">내 스터디 보기</button></div>` : ''}
       <label for="em">이메일 (아이디)</label><input id="em" type="email" autocomplete="username" value="${esc(email || (s && s.user ? s.user.email : ''))}">
