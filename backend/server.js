@@ -8,6 +8,8 @@ const requireLeader = require('./middleware/requireLeader');
 const db = require('./config/database');
 const meRoutes = require('./routes/meRoutes');
 const studyRoutes = require('./routes/studyRoutes');
+const studyFeatureRoutes = require('./routes/studyFeatureRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 
 const app = express();
 
@@ -18,6 +20,8 @@ app.use(express.json());
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/me', meRoutes);
 app.use('/api/v1/studies', studyRoutes);
+app.use('/api/v1/studies', studyFeatureRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
 
 // 기본 주소 접속
 app.get('/', (req, res) => {
