@@ -31,3 +31,29 @@ exports.getMyStudies = async (req, res, next) => {
     next(err);
   }
 };
+
+// PATCH /api/v1/me — 내 정보 수정 {name?, bio?}
+exports.updateMe = async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const [rows] = await pool.query('SELECT id, email, name, bio FROM users WHERE id = ?', [req.user.id]);
+    const me = rows[0];
+    let name = me.name, bio = me.bio;
+    if (b.name !== undefined) {
+      name = String(b.name).trim();
+      if (!name || name.length > 10) {
+        return res.status(422).json({ error: { code: 'VALIDATION', message: '이름은 1~10자로 입력해 주세요.' } });
+      }
+    }
+    if (b.bio !== undefined) {
+      bio = String(b.bio || '').trim();
+      if (bio.length > 40) {
+        return res.status(422).json({ error: { code: 'VALIDATION', message: '한 줄 소개는 40자 이하로 입력해 주세요.' } });
+      }
+    }
+    await pool.query('UPDATE users SET name = ?, bio = ? WHERE id = ?', [name, bio, req.user.id]);
+    res.json({ id: me.id, email: me.email, name, bio });
+  } catch (err) {
+    next(err);
+  }
+};
