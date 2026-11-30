@@ -11,6 +11,10 @@ const {
     approveJoin,
     rejectJoin
 } = require('../controllers/studyController');
+const { createStudy } = require('../controllers/studyCreateController');
+
+// 스터디 개설
+router.post('/', authMiddleware, createStudy);
 
 // 스터디 코드로 가입 신청
 router.post('/enter', authMiddleware, enterStudy);
@@ -30,7 +34,15 @@ router.post(
     authMiddleware,
     requireMember,
     requireLeader,
-    approveJoin,
+    approveJoin
+);
+
+// 가입 거절 (스터디장만)
+router.post(
+    '/:sid/join-requests/:uid/reject',
+    authMiddleware,
+    requireMember,
+    requireLeader,
     rejectJoin
 );
 
