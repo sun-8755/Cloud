@@ -33,17 +33,20 @@ const getEvent = async (sid, eid, uid) => {
     return { ...rows[0], myAttended: !!rows[0].myAttended, attendedCount: Number(rows[0].attendedCount), memberCount: await memberCount(sid) };
 };
 
+// 시간은 선택 사항이에요: 둘 다 비움 / 시작만 / 시작+종료 모두 가능
 const eventBody = (b) => {
-    const v = {
+    const startTime = b.startTime ? timeStr(b.startTime, '시작 시간') : null;
+    const endTime = b.endTime ? timeStr(b.endTime, '종료 시간') : null;
+    if (endTime && !startTime) throw E(422, 'VALIDATION', '종료 시간만 입력할 수는 없어요. 시작 시간도 입력해 주세요.');
+    if (startTime && endTime && endTime <= startTime) throw E(422, 'VALIDATION', '종료 시간은 시작 시간보다 늦어야 해요.');
+    return {
         title: str(b.title, 40, '일정 제목'),
         date: dateStr(b.date, '날짜'),
-        startTime: timeStr(b.startTime, '시작 시간'),
-        endTime: timeStr(b.endTime, '종료 시간'),
+        startTime,
+        endTime,
         place: str(b.place, 80, '장소', false),
         description: str(b.description, 300, '설명', false)
     };
-    if (v.endTime <= v.startTime) throw E(422, 'VALIDATION', '종료 시간은 시작 시간보다 늦어야 해요.');
-    return v;
 };
 
 // GET /studies/:sid/events?month=YYYY-MM
@@ -83,9 +86,23 @@ exports.deleteEvent = wrap(async (req, res) => {
     res.json({ ok: true });
 });
 
+// 출석 가능 시간: 모임 시작 시간 전후 몇 분 (시작 시간이 없는 일정은 당일 언제든)
+const CHECKIN_WINDOW_MIN = 5;
+const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const fromMin = (m) => `${String(Math.floor(((m + 1440) % 1440) / 60)).padStart(2, '0')}:${String(((m % 60) + 60) % 60).padStart(2, '0')}`;
+
 // POST /studies/:sid/events/:eid/attendance — 내 출석 체크
 exports.checkIn = wrap(async (req, res) => {
     const eid = idParam(req.params.eid, '일정 ID');
+    const ev = await getEvent(req.params.sid, eid, req.user.id);
+    if (ev.startTime && !ev.myAttended) {
+        const nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(11, 16); // 한국 시간 HH:mm
+        const diff = toMin(nowKst) - toMin(ev.startTime);
+        if (Math.abs(diff) > CHECKIN_WINDOW_MIN) {
+            const from = fromMin(toMin(ev.startTime) - CHECKIN_WINDOW_MIN), to = fromMin(toMin(ev.startTime) + CHECKIN_WINDOW_MIN);
+            throw E(409, 'NOT_CHECKIN_TIME', `출석은 모임 시작 시간 전후 ${CHECKIN_WINDOW_MIN}분(${from}~${to})에만 할 수 있어요.`);
+        }
+    }
     await db.query('CALL sp_check_in(?, ?, ?)', [req.params.sid, req.user.id, eid]); // 당일 확인·중복 방지
     const { stats } = await loadStats(req.params.sid);
     res.json(stats.get(req.user.id));
