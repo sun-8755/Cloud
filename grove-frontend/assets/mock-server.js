@@ -151,10 +151,11 @@
     return { points: p, stage: i, stageName: STAGES[i][1], nextName: nx ? nx[1] : '더 환한 빛', remaining: nx ? nx[0] - p : 10 - ((p - 70) % 10) };
   }
   const evSort = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.startTime || '') < (b.startTime || '') ? -1 : (a.startTime || '') > (b.startTime || '') ? 1 : 0;
+  const reqEv = e => e.attendanceRequired !== false; // 출석 체크하는 일정만 출석률·배지에 들어가요
   function stats(sid, uid) {
     const m = db.members.find(x => x.studyId == sid && x.userId == uid), T = today(), joined = ymd(new Date(m.joinedAt));
     let pts = 0, att = 0, total = 0, streak = 0, missRun = 0;
-    db.events.filter(e => e.studyId == sid && e.date >= joined && e.date <= T).sort(evSort).forEach(e => {
+    db.events.filter(e => e.studyId == sid && reqEv(e) && e.date >= joined && e.date <= T).sort(evSort).forEach(e => {
       const a = db.attendance.some(x => x.eventId == e.id && x.userId == uid);
       if (e.date === T && !a) return; // 오늘 모임은 끝나기 전까지 결석으로 세지 않아요
       total++; if (a) { att++; pts++; streak++; missRun = 0; } else { pts = Math.max(0, pts - 1); streak = 0; missRun++; }
@@ -263,14 +264,15 @@
   });
 
   /* ---------- 일정·출석·메모 ---------- */
-  const evView = (e, uid) => { const mc = members(e.studyId).length, ac = db.attendance.filter(a => a.eventId == e.id).length; return { id: e.id, title: e.title, date: e.date, startTime: e.startTime, endTime: e.endTime, place: e.place, description: e.description, myAttended: db.attendance.some(a => a.eventId == e.id && a.userId == uid), attendedCount: ac, memberCount: mc }; };
-  const evBody = b => ({ title: str(b.title, 40, '일정 제목'), date: dateStr(b.date, '날짜'), startTime: b.startTime ? timeStr(b.startTime, '시작 시간') : null, endTime: b.endTime ? timeStr(b.endTime, '종료 시간') : null, place: str(b.place, 80, '장소', false), description: str(b.description, 300, '설명', false) });
+  const evView = (e, uid) => { const mc = members(e.studyId).length, ac = db.attendance.filter(a => a.eventId == e.id).length; return { id: e.id, title: e.title, date: e.date, startTime: e.startTime, endTime: e.endTime, place: e.place, description: e.description, attendanceRequired: reqEv(e), myAttended: db.attendance.some(a => a.eventId == e.id && a.userId == uid), attendedCount: ac, memberCount: mc }; };
+  const evBody = b => ({ title: str(b.title, 40, '일정 제목'), date: dateStr(b.date, '날짜'), startTime: b.startTime ? timeStr(b.startTime, '시작 시간') : null, endTime: b.endTime ? timeStr(b.endTime, '종료 시간') : null, place: str(b.place, 80, '장소', false), description: str(b.description, 300, '설명', false), attendanceRequired: b.attendanceRequired == null || b.attendanceRequired === '' ? true : b.attendanceRequired === true || b.attendanceRequired === 'true' || b.attendanceRequired === 1 });
   route('GET', '/studies/:sid/events', c => { member(c, c.p.sid); const mo = c.q.month || today().slice(0, 7); return db.events.filter(e => e.studyId == c.p.sid && e.date.startsWith(mo)).sort(evSort).map(e => evView(e, c.user.id)); });
   route('POST', '/studies/:sid/events', c => { leader(c, c.p.sid); const e = Object.assign({ id: ++db.seq, studyId: Number(c.p.sid) }, evBody(c.b || {})); db.events.push(e); return out(evView(e, c.user.id), 201); });
   route('PATCH', '/studies/:sid/events/:eid', c => { leader(c, c.p.sid); const e = byId(db.events, c.p.eid); if (!e || e.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.'); Object.assign(e, evBody(Object.assign({}, e, c.b || {}))); return evView(e, c.user.id); });
   route('DELETE', '/studies/:sid/events/:eid', c => { leader(c, c.p.sid); const i = db.events.findIndex(e => e.id == c.p.eid && e.studyId == c.p.sid); if (i < 0) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.'); db.events.splice(i, 1); db.attendance = db.attendance.filter(a => a.eventId != c.p.eid); return { ok: true }; });
   route('POST', '/studies/:sid/events/:eid/attendance', c => {
     member(c, c.p.sid); const e = byId(db.events, c.p.eid); if (!e || e.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.');
+    if (!reqEv(e)) throw E(409, 'NO_ATTENDANCE', '출석 체크가 없는 일정이에요.');
     if (e.date !== today()) throw E(409, 'NOT_EVENT_DAY', '출석은 모임이 있는 날에만 할 수 있어요.');
     if (e.startTime && !db.attendance.some(a => a.eventId == e.id && a.userId == c.user.id)) { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(), st = +e.startTime.slice(0, 2) * 60 + +e.startTime.slice(3, 5); if (Math.abs(m - st) > 5) throw E(409, 'NOT_CHECKIN_TIME', '출석은 모임 시작 시간 전후 5분에만 할 수 있어요.'); }
     if (!db.attendance.some(a => a.eventId == e.id && a.userId == c.user.id)) db.attendance.push({ eventId: e.id, userId: c.user.id, at: nowISO() });
@@ -372,11 +374,19 @@
     else if (type === 'submission') { const s = byId(db.submissions, id); const a = s && byId(db.assignments, s.assignmentId); if (!s || !a || a.studyId != sid) throw E(404, 'NOT_FOUND', '제출물을 찾을 수 없어요.'); if (!isClosed(a)) throw E(403, 'BLIND_PERIOD', '피드백 댓글은 마감 후에 남기고 볼 수 있어요.'); }
     else throw E(422, 'VALIDATION', 'targetType 은 file, assignment, submission 중 하나예요.');
   }
+  // 댓글 @이름 언급 알림 (백엔드 utils/grove.js 의 notifyMentions 와 같은 규칙)
+  function mentionNotify(c, content, prev, type, skip) {
+    const ms = members(c.p.sid).map(m => ({ userId: m.userId, name: uname(m.userId) })), names = [...new Set(ms.map(m => m.name))].sort((a, b) => b.length - a.length);
+    const find = t => { const hit = new Set(); for (let i = t.indexOf('@'); i !== -1; i = t.indexOf('@', i + 1)) { const n = names.find(x => t.slice(i + 1).startsWith(x)); if (n) hit.add(n); } return ms.filter(m => hit.has(m.name)).map(m => m.userId); };
+    const before = find(prev || ''), flat = content.replace(/\s+/g, ' ').trim(), snip = flat.length > 40 ? flat.slice(0, 40) + '…' : flat;
+    find(content).filter(u => u != c.user.id && !before.includes(u) && !(skip || []).includes(u)).forEach(u => notify(u, Number(c.p.sid), 'mention', `${c.user.name}님이 댓글에서 회원님을 언급했어요: "${snip}"`, type === 'file' ? '#files' : '#tasks'));
+  }
   route('GET', '/studies/:sid/comments', c => { member(c, c.p.sid); cmTarget(c, c.q.targetType, c.q.targetId); return db.comments.filter(x => x.studyId == c.p.sid && x.targetType === c.q.targetType && x.targetId == c.q.targetId).sort((a, b) => a.createdAt < b.createdAt ? -1 : 1).map(x => cmView(x, c.user.id)); });
   route('POST', '/studies/:sid/comments', c => { member(c, c.p.sid); const b = c.b || {}; cmTarget(c, b.targetType, b.targetId); const x = { id: ++db.seq, studyId: Number(c.p.sid), targetType: b.targetType, targetId: Number(b.targetId), userId: c.user.id, content: str(b.content, 1000, '댓글'), createdAt: nowISO(), updatedAt: '' }; x.updatedAt = x.createdAt; db.comments.push(x);
-    if (x.targetType === 'submission') { const s = byId(db.submissions, x.targetId); if (s.userId != c.user.id) notify(s.userId, x.studyId, 'feedback', `${c.user.name}님이 내 제출물에 피드백을 남겼어요.`, '#tasks'); }
+    let fed = null; if (x.targetType === 'submission') { const s = byId(db.submissions, x.targetId); if (s.userId != c.user.id) { fed = s.userId; notify(s.userId, x.studyId, 'feedback', `${c.user.name}님이 내 제출물에 피드백을 남겼어요.`, '#tasks'); } }
+    mentionNotify(c, x.content, '', x.targetType, fed ? [fed] : []);
     return out(cmView(x, c.user.id), 201); });
-  route('PATCH', '/studies/:sid/comments/:id', c => { member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 수정할 수 있어요.'); x.content = str((c.b || {}).content, 1000, '댓글'); x.updatedAt = nowISO() + 'e'; return cmView(x, c.user.id); });
+  route('PATCH', '/studies/:sid/comments/:id', c => { member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 수정할 수 있어요.'); const prev = x.content; x.content = str((c.b || {}).content, 1000, '댓글'); x.updatedAt = nowISO() + 'e'; mentionNotify(c, x.content, prev, x.targetType); return cmView(x, c.user.id); });
   route('DELETE', '/studies/:sid/comments/:id', c => { const me = member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id && me.role !== 'leader') throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 삭제할 수 있어요.'); db.comments.splice(db.comments.indexOf(x), 1); return { ok: true }; });
 
   /* ---------- 학습 타이머 기록 ---------- */
@@ -388,7 +398,7 @@
     const T = today(), from = addDays(T, -13), res = [];
     members(sid).filter(m => m.role !== 'leader').forEach(m => {
       const reasons = [], st = stats(sid, m.userId);
-      const evs = db.events.filter(e => e.studyId == sid && e.date >= from && e.date < T && e.date >= ymd(new Date(m.joinedAt)));
+      const evs = db.events.filter(e => e.studyId == sid && reqEv(e) && e.date >= from && e.date < T && e.date >= ymd(new Date(m.joinedAt)));
       if (evs.length >= 2) { const a = evs.filter(e => db.attendance.some(x => x.eventId == e.id && x.userId == m.userId)).length, r = Math.round(a / evs.length * 100); if (r < 50) reasons.push(`최근 2주 출석률 ${r}%`); }
       if (st.missRun >= 2) reasons.push(`연속 ${st.missRun}회 결석`);
       const miss = db.assignments.filter(a => a.studyId == sid && isClosed(a) && a.dueAt.slice(0, 10) >= from && !db.submissions.some(s => s.assignmentId == a.id && s.userId == m.userId)).length;
@@ -402,11 +412,12 @@
   route('GET', '/studies/:sid/dashboard', c => {
     const me = member(c, c.p.sid), sid = c.p.sid, T = today(), mon = monday(T);
     const week = db.events.filter(e => e.studyId == sid && e.date >= mon && e.date <= addDays(mon, 6)).sort(evSort).map(e => evView(e, c.user.id));
-    const next = db.events.filter(e => e.studyId == sid && e.date >= T).sort(evSort).map(e => evView(e, c.user.id)).find(e => !(e.date === T && e.myAttended)) || null;
+    const next = db.events.filter(e => e.studyId == sid && e.date >= T).sort(evSort).map(e => evView(e, c.user.id)).find(e => !(e.date === T && (e.myAttended || !e.attendanceRequired))) || null;
+    const todayEvs = week.filter(e => e.date === T), todayEvent = todayEvs.find(e => e.attendanceRequired && !e.myAttended) || todayEvs[0] || null;
     const asg = db.assignments.filter(a => a.studyId == sid).sort((a, b) => a.dueAt < b.dueAt ? 1 : -1).map(a => asgView(a, c.user.id));
     const notices = db.notices.filter(n => n.studyId == sid).sort((a, b) => (b.pinned - a.pinned) || (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 3).map(noticeView);
     const st = stats(sid, c.user.id), sp = sharedProgress(sid);
-    const res = { week: { start: mon, events: week }, nextEvent: next, todayEvent: week.find(e => e.date === T) || null, me: { badge: st.badge, attendanceRate: st.rate, attended: st.attended, meetings: st.meetings, streak: st.streak }, group: sp, notices, assignments: asg.filter(a => !a.closed).concat(asg.filter(a => a.closed).slice(0, 1)).slice(0, 4), timer: { todaySeconds: sec(sid, c.user.id, T, T), totalSeconds: sec(sid, c.user.id, '0000-01-01', '9999-12-31') } };
+    const res = { week: { start: mon, events: week }, nextEvent: next, todayEvent, me: { badge: st.badge, attendanceRate: st.rate, attended: st.attended, meetings: st.meetings, streak: st.streak }, group: sp, notices, assignments: asg.filter(a => !a.closed).concat(asg.filter(a => a.closed).slice(0, 1)).slice(0, 4), timer: { todaySeconds: sec(sid, c.user.id, T, T), totalSeconds: sec(sid, c.user.id, '0000-01-01', '9999-12-31') } };
     if (me.role === 'leader') res.leader = { pendingRequests: db.requests.filter(r => r.studyId == sid).length, alerts: alertsOf(sid).length };
     return res;
   });
@@ -414,7 +425,7 @@
   /* ---------- 주간 리포트 · 참여 저하 알림 · 알림함 ---------- */
   function weekOf(sid, uid, start) {
     const end = addDays(start, 6), T = today(), m = db.members.find(x => x.studyId == sid && x.userId == uid), joined = ymd(new Date(m.joinedAt));
-    const evs = db.events.filter(e => e.studyId == sid && e.date >= start && e.date <= end && e.date <= T && e.date >= joined);
+    const evs = db.events.filter(e => e.studyId == sid && reqEv(e) && e.date >= start && e.date <= end && e.date <= T && e.date >= joined);
     const att = evs.filter(e => db.attendance.some(a => a.eventId == e.id && a.userId == uid)).length;
     const asg = db.assignments.filter(a => a.studyId == sid && a.dueAt.slice(0, 10) >= start && a.dueAt.slice(0, 10) <= end);
     const sub = asg.filter(a => db.submissions.some(s => s.assignmentId == a.id && s.userId == uid)).length;

@@ -31,7 +31,7 @@
   E.afterBoot = async () => { try { G.setDot((await G.get(P('/join-requests'))).length); } catch (e) { /* 무시 */ } };
   E.homeExtra = d => `<div class="card"><h2>스터디장 요약</h2><div class="row sp" style="margin-top:8px"><span>가입 승인 대기</span><b>${d.leader.pendingRequests}명</b></div><div class="row sp"><span>참여 저하 알림</span><b class="${d.leader.alerts ? 'sev-high' : ''}">${d.leader.alerts}명</b></div><a href="#alerts" class="lk">참여 현황 보기</a></div>`;
   E.calNew = sel => `<button class="btn" data-act="evNew" data-d="${sel}">+ 일정 추가</button>`;
-  E.calEventAdmin = e => { cache.ev[e.id] = e; return btn('evRoster', '출석 현황', `data-id="${e.id}"`) + btn('evEdit', '수정', `data-id="${e.id}"`) + btn('evDel', '삭제', `data-id="${e.id}"`); };
+  E.calEventAdmin = e => { cache.ev[e.id] = e; return (G.needAttend(e) ? btn('evRoster', '출석 현황', `data-id="${e.id}"`) : '') + btn('evEdit', '수정', `data-id="${e.id}"`) + btn('evDel', '삭제', `data-id="${e.id}"`); };
   E.asgNew = () => `<button class="btn" data-act="asgNew">+ 과제 등록</button>`;
   E.asgActions = a => { cache.asg[a.id] = a; return btn('asgEdit', '수정', `data-id="${a.id}"`) + btn('asgDel', '삭제', `data-id="${a.id}"`); };
   E.asgStatus = r => r.status ? `<div class="card"><div class="row sp"><h2>제출 현황 <span class="mut">(스터디장만 보여요)</span></h2><span class="mut">${r.submittedCount}/${r.total}명</span></div>
@@ -63,11 +63,11 @@
   };
 
   /* ---------- 버튼 동작 ---------- */
-  const evFields = e => [{ k: 'title', label: '일정 제목', value: e && e.title, max: 40 }, { k: 'date', label: '날짜', type: 'date', value: e ? e.date : S.cal.sel }, { k: 'startTime', label: '시작 시간 (선택)', type: 'time', value: e ? e.startTime : '' }, { k: 'endTime', label: '종료 시간 (선택)', type: 'time', value: e ? e.endTime : '' }, { k: 'place', label: '장소', value: e && e.place, ph: '예: 온라인 · 화상 회의실' }, { k: 'description', label: '설명 (선택)', type: 'textarea', value: e && e.description, max: 300 }];
+  const evFields = e => [{ k: 'title', label: '일정 제목', value: e && e.title, max: 40 }, { k: 'date', label: '날짜', type: 'date', value: e ? e.date : G.today() }, { k: 'startTime', label: '시작 시간 (선택)', type: 'time', value: e ? e.startTime : '' }, { k: 'endTime', label: '종료 시간 (선택)', type: 'time', value: e ? e.endTime : '' }, { k: 'place', label: '장소', value: e && e.place, ph: '예: 온라인 · 화상 회의실' }, { k: 'description', label: '설명 (선택)', type: 'textarea', value: e && e.description, max: 300 }, { k: 'attendanceRequired', label: '출석 체크가 필요한 일정 (끄면 출석 버튼이 없고 출석률에도 안 들어가요)', type: 'check', value: e ? G.needAttend(e) : true }];
   const asgFields = a => [{ k: 'title', label: '과제 제목', value: a && a.title, max: 60 }, { k: 'dueAt', label: '마감 일시', type: 'datetime-local', value: a ? G.local(a.dueAt) : G.addDays(G.today(), 7) + 'T23:59' }, { k: 'description', label: '설명', type: 'textarea', value: a && a.description, max: 3000 }, { k: 'cautions', label: '주의사항 (선택)', type: 'textarea', value: a && a.cautions, max: 1000, ph: '예: 개인정보가 보이지 않게 가려서 올려 주세요.' }];
   const asgBody = v => ({ title: v.title, description: v.description, cautions: v.cautions, dueAt: v.dueAt ? new Date(v.dueAt).toISOString() : '' });
   Object.assign(A, {
-    evNew(el) { S.cal.sel = el.dataset.d || S.cal.sel; form('일정 추가', evFields(null), '추가', v => G.post(P('/events'), v)); },
+    evNew(el) { form('일정 추가', evFields(null), '추가', v => G.post(P('/events'), v)); },
     evEdit(el) { const e = cache.ev[id(el)]; form('일정 수정', evFields(e), '저장', v => G.patch(P('/events/' + e.id), v)); },
     async evDel(el) { if (await G.confirm('이 일정을 삭제할까요? 출석 기록도 함께 지워져요.', '삭제')) { await G.del(P('/events/' + id(el))); G.refresh(); } },
     async evRoster(el) { const l = await G.get(P(`/events/${id(el)}/attendance`)); G.modal(`<h3>출석 현황 · ${esc(cache.ev[id(el)].title)}</h3><table class="tbl"><tr><th>이름</th><th>상태</th><th>시각</th></tr>${l.map(x => `<tr><td>${esc(x.name)}</td><td><span class="tag ${x.attended ? 'g' : 'a'}">${x.attended ? '출석' : '미출석'}</span></td><td>${x.at ? G.dt(x.at) : '-'}</td></tr>`).join('')}</table><button class="btn o" style="width:100%;margin-top:12px" data-close>닫기</button>`, { noFocus: true }); },

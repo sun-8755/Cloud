@@ -86,6 +86,8 @@
   G.ago = iso => { const m = Math.floor((Date.now() - new Date(iso)) / 60000); if (m < 1) return '방금'; if (m < 60) return m + '분 전'; const h = Math.floor(m / 60); if (h < 24) return h + '시간 전'; const d = Math.floor(h / 24); return d < 8 ? d + '일 전' : G.dt(iso); };
   G.dday = iso => { const due = new Date(iso); if (due <= new Date()) return ''; const a = new Date(G.ymd(due) + 'T00:00:00'), b = new Date(G.today() + 'T00:00:00'), n = Math.round((a - b) / 864e5); return n === 0 ? 'D-DAY' : 'D-' + n; };
   G.timeRange = e => e.startTime ? (e.endTime ? `${e.startTime}–${e.endTime}` : `${e.startTime}~`) : '시간 미정'; // 일정 시간 표시 (시간은 선택 사항)
+  G.needAttend = e => e.attendanceRequired !== false; // 출석 체크하는 일정인지 (값이 없으면 예전처럼 출석 필요)
+  G.canAttend = (e, T) => G.needAttend(e) && e.date === T && !e.myAttended; // 출석하기 버튼을 보여 줄지
   G.CHECKIN_WINDOW_MIN = 5; // 출석 가능: 모임 시작 전후 5분 (서버와 같은 값)
   G.attendHint = e => { if (!e.startTime) return ''; const m = +e.startTime.slice(0, 2) * 60 + +e.startTime.slice(3, 5), f = x => `${pad(Math.floor(((x + 1440) % 1440) / 60))}:${pad(((x % 60) + 60) % 60)}`; return `<span class="mut" style="font-size:12px;margin-left:6px">출석 가능 ${f(m - G.CHECKIN_WINDOW_MIN)}~${f(m + G.CHECKIN_WINDOW_MIN)}</span>`; };
   G.hms = s => `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}`;
