@@ -92,6 +92,36 @@ const notify = async (conn, userId, studyId, type, message, link = '') => {
     );
 };
 
+/* 댓글 @이름 언급: 글 안의 '@' 바로 뒤에 오는 구성원 이름을 찾아요.
+   '@김민서님' 처럼 뒤에 글자가 붙어도 되도록, 이름이 겹치면 가장 긴 이름을 골라요. */
+const findMentions = (content, members) => {
+    const names = [...new Set(members.map((m) => m.name).filter(Boolean))].sort((a, b) => b.length - a.length);
+    const hit = new Set();
+    for (let i = content.indexOf('@'); i !== -1; i = content.indexOf('@', i + 1)) {
+        const rest = content.slice(i + 1), n = names.find((x) => rest.startsWith(x));
+        if (n) hit.add(n);
+    }
+    return members.filter((m) => hit.has(m.name));
+};
+
+// 새로 언급된 구성원에게 알림을 보내요 (나 자신, skip 목록, 이전 글에서 이미 언급된 사람은 제외)
+const notifyMentions = async (sid, actorId, content, { prev = '', link = '', skip = [] } = {}) => {
+    const [members] = await db.query(
+        `SELECT sm.user_id AS userId, u.name FROM study_members sm JOIN users u ON u.id = sm.user_id
+          WHERE sm.study_id = ? AND sm.status = 'active' AND u.status = 'active'`, [sid]);
+    const before = new Set(findMentions(prev, members).map((m) => m.userId));
+    const targets = findMentions(content, members)
+        .filter((m) => m.userId !== actorId && !before.has(m.userId) && !skip.includes(m.userId));
+    if (!targets.length) return 0;
+    const actor = members.find((m) => m.userId === actorId);
+    const flat = content.replace(/\s+/g, ' ').trim();
+    const snippet = flat.length > 40 ? flat.slice(0, 40) + '…' : flat;
+    for (const t of targets) {
+        await notify(db, t.userId, sid, 'mention', `${actor ? actor.name : '누군가'}님이 댓글에서 회원님을 언급했어요: "${snippet}"`, link);
+    }
+    return targets.length;
+};
+
 const memberCount = async (sid) => {
     const [r] = await db.query(
         `SELECT COUNT(*) AS n FROM study_members WHERE study_id = ? AND status = 'active'`, [sid]);
@@ -144,13 +174,13 @@ const loadStats = async (sid) => {
     );
     const [events] = await db.query(
         `SELECT id, DATE_FORMAT(event_date, '%Y-%m-%d') AS date
-           FROM events WHERE study_id = ? AND event_date <= ?
+           FROM events WHERE study_id = ? AND event_date <= ? AND attendance_required = 1
           ORDER BY event_date, start_time, id`,
         [sid, T]
     );
     const [att] = await db.query(
         `SELECT a.event_id AS eventId, a.user_id AS userId
-           FROM attendance a JOIN events e ON e.id = a.event_id WHERE e.study_id = ?`,
+           FROM attendance a JOIN events e ON e.id = a.event_id WHERE e.study_id = ? AND e.attendance_required = 1`,
         [sid]
     );
     const attended = new Set(att.map((a) => `${a.eventId}:${a.userId}`));
@@ -205,6 +235,6 @@ module.exports = {
     db, E, wrap, mapSqlError,
     today, kstYmd, addDays, monday,
     str, dateStr, timeStr, idParam, monthStr, monthRange,
-    NAME_SQL, notify, memberCount, activeMember, studyView,
+    NAME_SQL, notify, findMentions, notifyMentions, memberCount, activeMember, studyView,
     badgeOf, loadStats, sharedProgress, studySeconds
 };
