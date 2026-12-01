@@ -116,14 +116,15 @@ CREATE TABLE events (
   study_id    BIGINT UNSIGNED NOT NULL,
   title       VARCHAR(40) NOT NULL,
   event_date  DATE NOT NULL COMMENT '모임 날짜 (KST 기준 날짜)',
-  start_time  TIME NOT NULL,
-  end_time    TIME NOT NULL,
+  start_time  TIME NULL COMMENT '선택 사항 (12/01 변경)',
+  end_time    TIME NULL COMMENT '선택 사항. 시작 시간 없이 종료만은 불가',
   place       VARCHAR(80)  NOT NULL DEFAULT '',
   description VARCHAR(300) NOT NULL DEFAULT '',
+  attendance_required TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=출석 체크하는 일정, 0=출석 없는 일정(출석률·배지 계산에서 빠짐) (12/01 추가)',
   PRIMARY KEY (id),
   KEY ix_events_study_date (study_id, event_date),
   CONSTRAINT fk_events_study FOREIGN KEY (study_id) REFERENCES studies(id) ON DELETE CASCADE,
-  CONSTRAINT ck_events_time CHECK (end_time > start_time)   -- 끝 시각이 시작보다 빠르면 저장 불가 (보완점 #9)
+  CONSTRAINT ck_events_time CHECK (end_time IS NULL OR (start_time IS NOT NULL AND end_time > start_time))   -- 끝 시각이 시작보다 빠르면 저장 불가 (보완점 #9)
 ) ENGINE=InnoDB;
 
 CREATE TABLE attendance (
@@ -307,8 +308,8 @@ CREATE TABLE notifications (
   study_id   BIGINT UNSIGNED NULL,
   study_name VARCHAR(20) NOT NULL DEFAULT '' COMMENT '알림을 만든 시점의 스터디 이름',
   type       ENUM('join_request','approved','rejected','transfer','assignment','feedback','nudge',
-                  'left','kicked','disbanded') NOT NULL
-             COMMENT '앞 7개는 API 명세, 뒤 3개(left·kicked·disbanded)는 11/26 회의로 추가',
+                  'left','kicked','disbanded','mention') NOT NULL
+             COMMENT '앞 7개는 API 명세, left·kicked·disbanded 는 11/26 회의로 추가, mention(댓글 @언급)은 12/01 추가',
   message    VARCHAR(200) NOT NULL,
   link       VARCHAR(100) NOT NULL DEFAULT '',
   is_read    TINYINT(1) NOT NULL DEFAULT 0,
@@ -380,7 +381,7 @@ BEGIN
     SELECT e.event_date,
            EXISTS (SELECT 1 FROM attendance a WHERE a.event_id = e.id AND a.user_id = p_user)
     FROM events e
-    WHERE e.study_id = p_study AND e.event_date >= v_joined AND e.event_date <= p_today
+    WHERE e.study_id = p_study AND e.attendance_required = 1 AND e.event_date >= v_joined AND e.event_date <= p_today
     ORDER BY e.event_date, e.start_time, e.id;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
 
@@ -415,7 +416,7 @@ BEGIN
     SELECT e.event_date,
            EXISTS (SELECT 1 FROM attendance a WHERE a.event_id = e.id AND a.user_id = p_user)
     FROM events e
-    WHERE e.study_id = p_study AND e.event_date >= v_joined AND e.event_date <= p_today
+    WHERE e.study_id = p_study AND e.attendance_required = 1 AND e.event_date >= v_joined AND e.event_date <= p_today
     ORDER BY e.event_date, e.start_time, e.id;
   DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
 
@@ -441,11 +442,11 @@ DELIMITER ;
 CREATE VIEW v_member_stats AS
 SELECT sm.study_id, sm.user_id, sm.role, sm.joined_at,
        (SELECT COUNT(*) FROM events e JOIN attendance a ON a.event_id = e.id AND a.user_id = sm.user_id
-         WHERE e.study_id = sm.study_id
+         WHERE e.study_id = sm.study_id AND e.attendance_required = 1
            AND e.event_date >= DATE(CONVERT_TZ(sm.joined_at,'+00:00','+09:00'))
            AND e.event_date <= fn_today_kst())                              AS attended,
        (SELECT COUNT(*) FROM events e
-         WHERE e.study_id = sm.study_id
+         WHERE e.study_id = sm.study_id AND e.attendance_required = 1
            AND e.event_date >= DATE(CONVERT_TZ(sm.joined_at,'+00:00','+09:00'))
            AND e.event_date <= fn_today_kst()
            AND (e.event_date < fn_today_kst()
