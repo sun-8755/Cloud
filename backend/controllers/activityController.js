@@ -88,14 +88,17 @@ exports.getDashboard = wrap(async (req, res) => {
     const sid = req.params.sid, uid = req.user.id, T = today(), mon = monday(T);
     const week = await listEvents(sid, uid, mon, addDays(mon, 6));
     const upcoming = await listEvents(sid, uid, T, '9999-12-31');
-    const next = upcoming.find((e) => !(e.date === T && e.myAttended)) || null;
+    // 오늘 출석해야 할 일정이 있으면 그걸 먼저 보여 줘요 (출석 없는 일정은 출석 버튼이 없어요)
+    const todayEvs = week.filter((e) => e.date === T);
+    const todayEvent = todayEvs.find((e) => e.attendanceRequired && !e.myAttended) || todayEvs[0] || null;
+    const next = upcoming.find((e) => !(e.date === T && (e.myAttended || !e.attendanceRequired))) || null;
     const asg = await listAssignments(sid, uid);
     const { stats } = await loadStats(sid);
     const st = stats.get(uid);
     const out = {
         week: { start: mon, events: week },
         nextEvent: next,
-        todayEvent: week.find((e) => e.date === T) || null,
+        todayEvent,
         me: { badge: st.badge, attendanceRate: st.rate, attended: st.attended, meetings: st.meetings, streak: st.streak },
         group: await sharedProgress(sid),
         notices: await listNotices(sid, 3),

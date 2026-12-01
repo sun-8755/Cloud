@@ -11,6 +11,7 @@ const EVENT_COLS = (uid) => `
     TIME_FORMAT(e.start_time, '%H:%i') AS startTime,
     TIME_FORMAT(e.end_time, '%H:%i') AS endTime,
     e.place, e.description,
+    e.attendance_required AS attendanceRequired,
     EXISTS (SELECT 1 FROM attendance a WHERE a.event_id = e.id AND a.user_id = ${Number(uid)}) AS myAttended,
     (SELECT COUNT(*) FROM attendance a WHERE a.event_id = e.id) AS attendedCount`;
 
@@ -23,15 +24,18 @@ const listEvents = async (sid, uid, from, to) => {
         [sid, from, to]
     );
     const mc = await memberCount(sid);
-    return rows.map((r) => ({ ...r, myAttended: !!r.myAttended, attendedCount: Number(r.attendedCount), memberCount: mc }));
+    return rows.map((r) => ({ ...r, attendanceRequired: !!r.attendanceRequired, myAttended: !!r.myAttended, attendedCount: Number(r.attendedCount), memberCount: mc }));
 };
 exports.listEvents = listEvents;
 
 const getEvent = async (sid, eid, uid) => {
     const [rows] = await db.query(`SELECT ${EVENT_COLS(uid)} FROM events e WHERE e.id = ? AND e.study_id = ?`, [eid, sid]);
     if (!rows[0]) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.');
-    return { ...rows[0], myAttended: !!rows[0].myAttended, attendedCount: Number(rows[0].attendedCount), memberCount: await memberCount(sid) };
+    return { ...rows[0], attendanceRequired: !!rows[0].attendanceRequired, myAttended: !!rows[0].myAttended, attendedCount: Number(rows[0].attendedCount), memberCount: await memberCount(sid) };
 };
+
+// 출석 체크 여부: 값을 안 보내면 기존처럼 '출석 필요'로 저장해요
+const boolVal = (v, def) => (v === undefined || v === null || v === '' ? def : v === true || v === 1 || v === 'true' || v === '1');
 
 // 시간은 선택 사항이에요: 둘 다 비움 / 시작만 / 시작+종료 모두 가능
 const eventBody = (b) => {
@@ -45,7 +49,8 @@ const eventBody = (b) => {
         startTime,
         endTime,
         place: str(b.place, 80, '장소', false),
-        description: str(b.description, 300, '설명', false)
+        description: str(b.description, 300, '설명', false),
+        attendanceRequired: boolVal(b.attendanceRequired, true)
     };
 };
 
@@ -59,9 +64,9 @@ exports.getEvents = wrap(async (req, res) => {
 exports.createEvent = wrap(async (req, res) => {
     const v = eventBody(req.body || {});
     const [r] = await db.query(
-        `INSERT INTO events (study_id, title, event_date, start_time, end_time, place, description)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [req.params.sid, v.title, v.date, v.startTime, v.endTime, v.place, v.description]
+        `INSERT INTO events (study_id, title, event_date, start_time, end_time, place, description, attendance_required)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [req.params.sid, v.title, v.date, v.startTime, v.endTime, v.place, v.description, v.attendanceRequired ? 1 : 0]
     );
     res.status(201).json(await getEvent(req.params.sid, r.insertId, req.user.id));
 });
@@ -72,9 +77,9 @@ exports.updateEvent = wrap(async (req, res) => {
     const cur = await getEvent(req.params.sid, eid, req.user.id);
     const v = eventBody({ ...cur, ...(req.body || {}) });
     await db.query(
-        `UPDATE events SET title = ?, event_date = ?, start_time = ?, end_time = ?, place = ?, description = ?
+        `UPDATE events SET title = ?, event_date = ?, start_time = ?, end_time = ?, place = ?, description = ?, attendance_required = ?
           WHERE id = ? AND study_id = ?`,
-        [v.title, v.date, v.startTime, v.endTime, v.place, v.description, eid, req.params.sid]
+        [v.title, v.date, v.startTime, v.endTime, v.place, v.description, v.attendanceRequired ? 1 : 0, eid, req.params.sid]
     );
     res.json(await getEvent(req.params.sid, eid, req.user.id));
 });
@@ -95,6 +100,7 @@ const fromMin = (m) => `${String(Math.floor(((m + 1440) % 1440) / 60)).padStart(
 exports.checkIn = wrap(async (req, res) => {
     const eid = idParam(req.params.eid, '일정 ID');
     const ev = await getEvent(req.params.sid, eid, req.user.id);
+    if (!ev.attendanceRequired) throw E(409, 'NO_ATTENDANCE', '출석 체크가 없는 일정이에요.');
     if (ev.startTime && !ev.myAttended) {
         const nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(11, 16); // 한국 시간 HH:mm
         const diff = toMin(nowKst) - toMin(ev.startTime);

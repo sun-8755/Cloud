@@ -1,5 +1,8 @@
 /* 자료실 · 파일 업로드 준비(presign) · 댓글 (API_SPEC 6·7·8번) */
-const { db, E, wrap, str, idParam, NAME_SQL, notify } = require('../utils/grove');
+const { db, E, wrap, str, idParam, NAME_SQL, notify, notifyMentions } = require('../utils/grove');
+
+// 언급 알림을 눌렀을 때 이동할 화면
+const cmLink = (type) => (type === 'file' ? '#files' : '#tasks');
 const { presignUpload, presignDownload } = require('../utils/s3');
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -111,7 +114,7 @@ exports.presign = wrap(async (req, res) => {
 
 /* ---------- 댓글 ---------- */
 const CM_COLS = `
-    c.id, c.user_id AS userId, ${NAME_SQL('c')} AS userName, c.content,
+    c.id, c.target_type AS targetType, c.user_id AS userId, ${NAME_SQL('c')} AS userName, c.content,
     c.created_at AS createdAt, (c.updated_at IS NOT NULL) AS edited`;
 const cmView = (r, me) => ({ ...r, edited: !!r.edited, mine: r.userId === me });
 
@@ -160,10 +163,13 @@ exports.createComment = wrap(async (req, res) => {
     const [r] = await db.query(
         `INSERT INTO comments (study_id, target_type, target_id, user_id, content) VALUES (?, ?, ?, ?, ?)`,
         [sid, b.targetType, tid, req.user.id, content]);
-    if (owner && owner !== req.user.id) {
+    const fed = owner && owner !== req.user.id;
+    if (fed) {
         const [[u]] = await db.query('SELECT name FROM users WHERE id = ?', [req.user.id]);
         await notify(db, owner, sid, 'feedback', `${u.name}님이 내 제출물에 피드백을 남겼어요.`, '#tasks');
     }
+    // @이름 언급 알림 (제출물 주인은 위에서 피드백 알림을 받았으니 한 번만)
+    await notifyMentions(sid, req.user.id, content, { link: cmLink(b.targetType), skip: fed ? [owner] : [] });
     res.status(201).json(await getComment(sid, r.insertId, req.user.id));
 });
 
@@ -174,6 +180,8 @@ exports.updateComment = wrap(async (req, res) => {
     if (!c.mine) throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 수정할 수 있어요.');
     const content = str((req.body || {}).content, 1000, '댓글');
     await db.query('UPDATE comments SET content = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [content, id]);
+    // 수정하면서 새로 언급한 사람에게만 알림
+    await notifyMentions(req.params.sid, req.user.id, content, { prev: c.content, link: cmLink(c.targetType) });
     res.json(await getComment(req.params.sid, id, req.user.id));
 });
 
