@@ -74,11 +74,11 @@
     el.innerHTML = `<div class="head"><div><h1>안녕하세요, ${esc(S.me.name)}님 👋</h1><div class="mut">${esc(S.study.description || '오늘도 한 걸음씩 자라나요.')}</div></div></div>
     <div class="g3"><div class="stack">
       <div class="card"><div class="row sp"><h2>${t ? '오늘의 모임' : '다음 모임'}</h2>${t && t.myAttended ? '<span class="tag g">출석 완료</span>' : ''}</div>
-        ${ev ? `<div style="margin-top:10px"><b style="font-size:17px">${esc(ev.title)}</b><div class="mut">${G.md(ev.date)} ${G.timeRange(ev)} · ${esc(ev.place || '장소 미정')}</div>${ev.description ? `<p style="margin:8px 0 0">${nl(ev.description)}</p>` : ''}</div>
-          ${t && !t.myAttended ? `<button class="btn" style="margin-top:12px" data-act="attend" data-id="${t.id}">출석하기</button>${G.attendHint(t)}` : ''}` : empty('예정된 모임이 없어요.')}</div>
+        ${ev ? `<div style="margin-top:10px"><b style="font-size:17px">${esc(ev.title)}</b><div class="mut">${G.md(ev.date)} ${ev.startTime}–${ev.endTime} · ${esc(ev.place || '장소 미정')}</div>${ev.description ? `<p style="margin:8px 0 0">${nl(ev.description)}</p>` : ''}</div>
+          ${t && !t.myAttended ? `<button class="btn" style="margin-top:12px" data-act="attend" data-id="${t.id}">출석하기</button>` : ''}` : empty('예정된 모임이 없어요.')}</div>
       <div class="card"><div class="row sp"><h2>이번 주 일정</h2><a href="#cal" class="lk">전체 일정</a></div>
         <div class="wk">${Array.from({ length: 7 }, (_, i) => { const x = G.addDays(d.week.start, i); return `<button class="${x === T ? 'on' : ''}" data-act="goDay" data-d="${x}" aria-label="${G.md(x)}">${+x.slice(8)}<div class="mut" style="font-size:11px;${x === T ? 'color:#fff' : ''}">${G.DOW[(i + 1) % 7]}${d.week.events.some(e => e.date === x) ? ' •' : ''}</div></button>`; }).join('')}</div>
-        ${d.week.events.length ? d.week.events.map(e => `<div class="dayb row sp"><div><b>${esc(e.title)}</b><div class="mut">${G.md(e.date)} ${e.startTime || ''}</div></div><span class="tag ${e.myAttended ? 'g' : e.date < T ? 'a' : ''}">${e.myAttended ? '출석' : e.date < T ? '결석' : e.date === T ? '오늘' : '예정'}</span></div>`).join('') : empty('이번 주 일정이 없어요.')}</div>
+        ${d.week.events.length ? d.week.events.map(e => `<div class="dayb row sp"><div><b>${esc(e.title)}</b><div class="mut">${G.md(e.date)} ${e.startTime}</div></div><span class="tag ${e.myAttended ? 'g' : e.date < T ? 'a' : ''}">${e.myAttended ? '출석' : e.date < T ? '결석' : e.date === T ? '오늘' : '예정'}</span></div>`).join('') : empty('이번 주 일정이 없어요.')}</div>
       <div class="card"><div class="row sp"><h2>진행 중인 과제</h2><a href="#tasks" class="lk">과제방</a></div>
         ${d.assignments.length ? d.assignments.map(a => `<a href="#tasks" data-act="openTask" data-id="${a.id}" style="text-decoration:none;color:inherit"><div class="dayb row sp"><div><b>${esc(a.title)}</b><div class="mut">마감 ${G.dt(a.dueAt)}</div></div><div class="row">${!a.closed && G.dday(a.dueAt) ? `<span class="tag a">${G.dday(a.dueAt)}</span>` : ''}<span class="tag ${a.closed ? '' : a.mySubmitted ? 'g' : 'a'}">${a.closed ? '마감' : a.mySubmitted ? '제출 완료' : '미제출'}</span></div></div></a>`).join('') : empty('등록된 과제가 없어요.')}</div>
       <div class="card"><div class="row sp"><h2>공지</h2><a href="#notices" class="lk">전체 보기</a></div>
@@ -86,14 +86,14 @@
     </div><div class="stack">
       <div class="card" style="text-align:center"><div class="mut">나의 출석 배지</div><div style="display:flex;justify-content:center">${G.sprout(120, b.points)}</div>
         <div class="big" style="font-size:20px">${esc(b.stageName)}</div><div class="mut">출석 ${b.points}점 · ${esc(b.nextName)}까지 ${b.remaining}회</div>
-        <div class="bar" style="margin-top:10px"><i style="width:${d.me.attendanceRate || 0}%"></i></div><div class="mut" style="margin-top:4px">출석률 ${d.me.attendanceRate == null ? '-' : d.me.attendanceRate + '%'} (${d.me.attended}/${d.me.meetings}회) · 연속 ${d.me.streak}회</div></div>
+        <div class="bar" style="margin-top:10px"><i style="width:${d.me.attendanceRate || 0}%"></i></div><div class="mut" style="margin-top:4px">출석률 ${d.me.attendanceRate == null ? '-' : d.me.attendanceRate + '%'} (${d.me.attended}/${d.me.meetings}회) · 연속 ${d.me.streak}회</div><button class="btn o" style="width:100%;margin-top:10px" data-act="stages" aria-expanded="false">성장 단계 보기</button><div id="stageBox" hidden></div></div>
       <div class="card"><h2>집중 타이머</h2><div class="timer" id="tm">${G.hms(run ? Math.floor((Date.now() - run.start) / 1000) : 0)}</div>
         <div class="row" style="justify-content:center"><button class="btn" data-act="timer" id="tmBtn">${run ? '멈추고 기록하기' : '시작'}</button></div>
         <div class="mut" style="text-align:center;margin-top:8px">오늘 누적 <b id="tmToday">${G.hm(d.timer.todaySeconds)}</b> · 전체 ${G.hm(d.timer.totalSeconds)}</div></div>
       <div class="card"><h2>우리 스터디 진행률</h2><div class="big" style="margin-top:6px">${d.group.percent}%</div><div class="bar"><i style="width:${d.group.percent}%"></i></div><div class="mut" style="margin-top:4px">공용 체크리스트 기준 · 스터디원 ${S.members.length}명</div></div>
       ${hook('homeExtra', d)}
     </div></div>`;
-    S.timerBase = d.timer.todaySeconds;
+    S.timerBase = d.timer.todaySeconds; S.stageIdx = b.stage;
     if (run) timer(tick, 1000);
   };
   function tick() { const run = G.store.get('grove-timer-' + S.sid), e = $('#tm'); if (!run || !e) return; const s = Math.floor((Date.now() - run.start) / 1000); e.textContent = G.hms(s); const t = $('#tmToday'); if (t) t.textContent = G.hm((S.timerBase || 0) + s); }
@@ -115,8 +115,8 @@
     el.innerHTML = `<div class="head"><div><h1>일정 · 출석</h1><div class="mut">출석은 모임이 있는 날에만 누를 수 있어요.</div></div><div>${hook('calNew', sel)}</div></div>
     <div class="g32"><div class="card"><div class="row sp" style="margin-bottom:10px"><button class="btn o sm" data-act="mo" data-n="-1" aria-label="이전 달">◀</button><h2>${y}년 ${m}월</h2><button class="btn o sm" data-act="mo" data-n="1" aria-label="다음 달">▶</button></div><div class="cal">${cells}</div></div>
     <div class="stack"><div class="card"><h2>${G.md(sel)} 모임</h2>
-      ${se.length ? se.map(e => `<div class="dayb"><div class="row sp"><b>${esc(e.title)}</b>${e.myAttended ? '<span class="tag g">출석 완료</span>' : e.date < T ? '<span class="tag a">결석</span>' : ''}</div><div class="mut">${G.timeRange(e)} · ${esc(e.place || '장소 미정')}</div>${e.description ? `<p style="margin:6px 0 0">${nl(e.description)}</p>` : ''}
-        <div class="row wrap" style="margin-top:8px">${e.date === T && !e.myAttended ? `<button class="btn sm" data-act="attend" data-id="${e.id}">출석하기</button>${G.attendHint(e)}` : ''}${hook('calEventAdmin', e)}</div></div>`).join('') : empty('이 날은 모임이 없어요.')}</div>
+      ${se.length ? se.map(e => `<div class="dayb"><div class="row sp"><b>${esc(e.title)}</b>${e.myAttended ? '<span class="tag g">출석 완료</span>' : e.date < T ? '<span class="tag a">결석</span>' : ''}</div><div class="mut">${e.startTime}–${e.endTime} · ${esc(e.place || '장소 미정')}</div>${e.description ? `<p style="margin:6px 0 0">${nl(e.description)}</p>` : ''}
+        <div class="row wrap" style="margin-top:8px">${e.date === T && !e.myAttended ? `<button class="btn sm" data-act="attend" data-id="${e.id}">출석하기</button>` : ''}${hook('calEventAdmin', e)}</div></div>`).join('') : empty('이 날은 모임이 없어요.')}</div>
     <div class="card"><h2>${G.md(sel)} 메모 <span class="mut">(모두가 쓸 수 있어요)</span></h2>
       ${sm.length ? sm.map(x => `<div class="cm"><span class="av">${esc(x.userName.slice(0, 1))}</span><div style="flex:1"><b>${esc(x.userName)}</b> <span class="mut">${G.ago(x.createdAt)}${x.edited ? ' · 수정됨' : ''}</span><p>${nl(x.content)}</p>${x.userId === S.me.id ? `<button class="lk" data-act="memoEdit" data-id="${x.id}" data-c="${esc(x.content)}">수정</button> <button class="lk" data-act="memoDel" data-id="${x.id}">삭제</button>` : isLead() ? `<button class="lk" data-act="memoDel" data-id="${x.id}">삭제</button>` : ''}</div></div>`).join('') : '<div class="mut" style="margin:10px 0">아직 메모가 없어요.</div>'}
       <textarea id="memoIn" maxlength="500" placeholder="이 날의 메모를 남겨 보세요" aria-label="메모 입력"></textarea><button class="btn" style="margin-top:8px" data-act="memoAdd">메모 남기기</button></div></div></div>`;
@@ -250,6 +250,11 @@
     switchStudy() { G.setStudy(null); location.href = 'index.html'; },
     logout() { G.setSession(null); G.setStudy(null); location.href = 'index.html'; },
     copy: async el => { try { await navigator.clipboard.writeText(el.dataset.v); G.toast('복사했어요'); } catch (e) { G.toast('복사하지 못했어요'); } },
+    stages(el) {
+      const box = $('#stageBox'), open = box.hidden; box.hidden = !open; el.setAttribute('aria-expanded', open); el.textContent = open ? '성장 단계 닫기' : '성장 단계 보기';
+      if (!open) return; const L = [[2, '씨앗', '0~4점'], [12, '새싹', '5~19점'], [25, '자라는 새싹', '20~29점'], [45, '피어나는 꽃', '30~59점'], [60, '만개한 꽃', '60~69점'], [75, '빛나는 꽃', '70점~']];
+      box.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;text-align:center">${L.map((x, k) => `<div style="${k === S.stageIdx ? 'background:var(--mint,#e6f7f0);border-radius:10px;padding:4px' : 'padding:4px'}">${G.sprout(54, x[0])}<div style="font-size:12px;font-weight:700">${x[1]}</div><div class="mut" style="font-size:11px">${x[2]}</div></div>`).join('')}</div><p class="mut" style="font-size:12px;margin:10px 0 0;text-align:left">모임에 출석하면 <b>+1점</b>, 결석하면 <b>−1점</b>(0점 아래로는 내려가지 않아요). 점수가 쌓이면 다음 단계로 자라고, 결석이 쌓이면 이전 단계로 돌아가요. 70점부터는 10점마다 더 환하게 빛나요.</p>`;
+    },
     members: membersPanel,
     async leave() { if (!(await G.confirm(`'${S.study.name}' 스터디를 탈퇴할까요? 다시 들어오려면 스터디장의 승인이 필요해요.`, '탈퇴'))) return; await G.post(P('/leave')); G.setStudy(null); G.toast('스터디를 탈퇴했어요'); setTimeout(() => { location.href = 'index.html'; }, 700); },
     async bell(el) {
