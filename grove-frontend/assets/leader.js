@@ -63,7 +63,7 @@
   };
 
   /* ---------- 버튼 동작 ---------- */
-  const evFields = e => [{ k: 'title', label: '일정 제목', value: e && e.title, max: 40 }, { k: 'date', label: '날짜', type: 'date', value: e ? e.date : S.cal.sel }, { k: 'startTime', label: '시작 시간', type: 'time', value: e ? e.startTime : '19:00' }, { k: 'endTime', label: '종료 시간', type: 'time', value: e ? e.endTime : '20:30' }, { k: 'place', label: '장소', value: e && e.place, ph: '예: 온라인 · 화상 회의실' }, { k: 'description', label: '설명 (선택)', type: 'textarea', value: e && e.description, max: 300 }];
+  const evFields = e => [{ k: 'title', label: '일정 제목', value: e && e.title, max: 40 }, { k: 'date', label: '날짜', type: 'date', value: e ? e.date : S.cal.sel }, { k: 'startTime', label: '시작 시간 (선택)', type: 'time', value: e ? e.startTime : '' }, { k: 'endTime', label: '종료 시간 (선택)', type: 'time', value: e ? e.endTime : '' }, { k: 'place', label: '장소', value: e && e.place, ph: '예: 온라인 · 화상 회의실' }, { k: 'description', label: '설명 (선택)', type: 'textarea', value: e && e.description, max: 300 }];
   const asgFields = a => [{ k: 'title', label: '과제 제목', value: a && a.title, max: 60 }, { k: 'dueAt', label: '마감 일시', type: 'datetime-local', value: a ? G.local(a.dueAt) : G.addDays(G.today(), 7) + 'T23:59' }, { k: 'description', label: '설명', type: 'textarea', value: a && a.description, max: 3000 }, { k: 'cautions', label: '주의사항 (선택)', type: 'textarea', value: a && a.cautions, max: 1000, ph: '예: 개인정보가 보이지 않게 가려서 올려 주세요.' }];
   const asgBody = v => ({ title: v.title, description: v.description, cautions: v.cautions, dueAt: v.dueAt ? new Date(v.dueAt).toISOString() : '' });
   Object.assign(A, {

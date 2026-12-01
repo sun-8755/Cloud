@@ -150,7 +150,7 @@
     const nx = STAGES[i + 1];
     return { points: p, stage: i, stageName: STAGES[i][1], nextName: nx ? nx[1] : '더 환한 빛', remaining: nx ? nx[0] - p : 10 - ((p - 70) % 10) };
   }
-  const evSort = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0;
+  const evSort = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.startTime || '') < (b.startTime || '') ? -1 : (a.startTime || '') > (b.startTime || '') ? 1 : 0;
   function stats(sid, uid) {
     const m = db.members.find(x => x.studyId == sid && x.userId == uid), T = today(), joined = ymd(new Date(m.joinedAt));
     let pts = 0, att = 0, total = 0, streak = 0, missRun = 0;
@@ -264,7 +264,7 @@
 
   /* ---------- 일정·출석·메모 ---------- */
   const evView = (e, uid) => { const mc = members(e.studyId).length, ac = db.attendance.filter(a => a.eventId == e.id).length; return { id: e.id, title: e.title, date: e.date, startTime: e.startTime, endTime: e.endTime, place: e.place, description: e.description, myAttended: db.attendance.some(a => a.eventId == e.id && a.userId == uid), attendedCount: ac, memberCount: mc }; };
-  const evBody = b => ({ title: str(b.title, 40, '일정 제목'), date: dateStr(b.date, '날짜'), startTime: timeStr(b.startTime, '시작 시간'), endTime: timeStr(b.endTime, '종료 시간'), place: str(b.place, 80, '장소', false), description: str(b.description, 300, '설명', false) });
+  const evBody = b => ({ title: str(b.title, 40, '일정 제목'), date: dateStr(b.date, '날짜'), startTime: b.startTime ? timeStr(b.startTime, '시작 시간') : null, endTime: b.endTime ? timeStr(b.endTime, '종료 시간') : null, place: str(b.place, 80, '장소', false), description: str(b.description, 300, '설명', false) });
   route('GET', '/studies/:sid/events', c => { member(c, c.p.sid); const mo = c.q.month || today().slice(0, 7); return db.events.filter(e => e.studyId == c.p.sid && e.date.startsWith(mo)).sort(evSort).map(e => evView(e, c.user.id)); });
   route('POST', '/studies/:sid/events', c => { leader(c, c.p.sid); const e = Object.assign({ id: ++db.seq, studyId: Number(c.p.sid) }, evBody(c.b || {})); db.events.push(e); return out(evView(e, c.user.id), 201); });
   route('PATCH', '/studies/:sid/events/:eid', c => { leader(c, c.p.sid); const e = byId(db.events, c.p.eid); if (!e || e.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.'); Object.assign(e, evBody(Object.assign({}, e, c.b || {}))); return evView(e, c.user.id); });
@@ -272,6 +272,7 @@
   route('POST', '/studies/:sid/events/:eid/attendance', c => {
     member(c, c.p.sid); const e = byId(db.events, c.p.eid); if (!e || e.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '일정을 찾을 수 없어요.');
     if (e.date !== today()) throw E(409, 'NOT_EVENT_DAY', '출석은 모임이 있는 날에만 할 수 있어요.');
+    if (e.startTime && !db.attendance.some(a => a.eventId == e.id && a.userId == c.user.id)) { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(), st = +e.startTime.slice(0, 2) * 60 + +e.startTime.slice(3, 5); if (Math.abs(m - st) > 5) throw E(409, 'NOT_CHECKIN_TIME', '출석은 모임 시작 시간 전후 5분에만 할 수 있어요.'); }
     if (!db.attendance.some(a => a.eventId == e.id && a.userId == c.user.id)) db.attendance.push({ eventId: e.id, userId: c.user.id, at: nowISO() });
     return stats(c.p.sid, c.user.id);
   });
