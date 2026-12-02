@@ -130,7 +130,7 @@ exports.getAttendance = wrap(async (req, res) => {
     res.json(rows.map((r) => ({ userId: r.userId, name: r.name, attended: !!r.at, at: r.at || null })));
 });
 
-/* ---------- 날짜 메모 ---------- */
+/* ---------- 날짜 메모 (12/01 변경: 내가 쓴 메모는 나만 볼 수 있어요) ---------- */
 const MEMO_COLS = `
     m.id, DATE_FORMAT(m.memo_date, '%Y-%m-%d') AS date, m.user_id AS userId,
     ${NAME_SQL('m')} AS userName, m.content, m.created_at AS createdAt,
@@ -148,9 +148,9 @@ exports.getMemos = wrap(async (req, res) => {
     const [from, to] = monthRange(req.query.month);
     const [rows] = await db.query(
         `SELECT ${MEMO_COLS} FROM memos m
-          WHERE m.study_id = ? AND m.memo_date BETWEEN ? AND ?
+          WHERE m.study_id = ? AND m.user_id = ? AND m.memo_date BETWEEN ? AND ?
           ORDER BY m.created_at, m.id`,
-        [req.params.sid, from, to]
+        [req.params.sid, req.user.id, from, to]
     );
     res.json(rows.map(memoView));
 });
@@ -176,11 +176,11 @@ exports.updateMemo = wrap(async (req, res) => {
     res.json(await getMemo(req.params.sid, mid));
 });
 
-// DELETE /studies/:sid/memos/:mid — 내 메모 (스터디장은 모두)
+// DELETE /studies/:sid/memos/:mid — 내 메모만 (메모는 개인용이라 스터디장도 남의 메모는 못 봐요)
 exports.deleteMemo = wrap(async (req, res) => {
     const mid = idParam(req.params.mid, '메모 ID');
     const m = await getMemo(req.params.sid, mid);
-    if (m.userId !== req.user.id && req.studyRole !== 'leader') throw E(403, 'FORBIDDEN', '내가 쓴 메모만 삭제할 수 있어요.');
+    if (m.userId !== req.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 메모만 삭제할 수 있어요.');
     await db.query('DELETE FROM memos WHERE id = ?', [mid]);
     res.json({ ok: true });
 });

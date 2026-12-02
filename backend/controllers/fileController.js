@@ -1,8 +1,9 @@
 /* 자료실 · 파일 업로드 준비(presign) · 댓글 (API_SPEC 6·7·8번) */
 const { db, E, wrap, str, idParam, NAME_SQL, notify, notifyMentions } = require('../utils/grove');
 
-// 언급 알림을 눌렀을 때 이동할 화면
-const cmLink = (type) => (type === 'file' ? '#files' : '#tasks');
+// 알림을 눌렀을 때 그 댓글로 바로 이동하는 주소: #화면:과제ID:대상종류:대상ID:댓글ID
+//   (프론트 app.js 의 go() 가 이 모양을 읽어서 해당 글을 열고 댓글로 스크롤해요)
+const cmLink = (type, aid, tid, cid) => `#${type === 'file' ? 'files' : 'tasks'}:${aid || 0}:${type}:${tid}:${cid}`;
 const { presignUpload, presignDownload } = require('../utils/s3');
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -114,7 +115,7 @@ exports.presign = wrap(async (req, res) => {
 
 /* ---------- 댓글 ---------- */
 const CM_COLS = `
-    c.id, c.target_type AS targetType, c.user_id AS userId, ${NAME_SQL('c')} AS userName, c.content,
+    c.id, c.target_type AS targetType, c.target_id AS targetId, c.user_id AS userId, ${NAME_SQL('c')} AS userName, c.content,
     c.created_at AS createdAt, (c.updated_at IS NOT NULL) AS edited`;
 const cmView = (r, me) => ({ ...r, edited: !!r.edited, mine: r.userId === me });
 
@@ -129,15 +130,15 @@ const checkTarget = async (sid, type, id) => {
         if (!r[0]) throw E(404, 'NOT_FOUND', '과제를 찾을 수 없어요.');
     } else if (type === 'submission') {
         const [r] = await db.query(
-            `SELECT s.user_id, (a.due_at <= UTC_TIMESTAMP()) AS closed FROM submissions s
+            `SELECT s.user_id, s.assignment_id, (a.due_at <= UTC_TIMESTAMP()) AS closed FROM submissions s
                JOIN assignments a ON a.id = s.assignment_id WHERE s.id = ? AND a.study_id = ?`, [tid, sid]);
         if (!r[0]) throw E(404, 'NOT_FOUND', '제출물을 찾을 수 없어요.');
         if (!r[0].closed) throw E(403, 'BLIND_PERIOD', '피드백 댓글은 마감 후에 남기고 볼 수 있어요.');
-        return { tid, owner: r[0].user_id };
+        return { tid, owner: r[0].user_id, aid: r[0].assignment_id };
     } else {
         throw E(422, 'VALIDATION', 'targetType 은 file, assignment, submission 중 하나예요.');
     }
-    return { tid };
+    return { tid, aid: type === 'assignment' ? tid : 0 };
 };
 
 const getComment = async (sid, id, me) => {
@@ -158,18 +159,18 @@ exports.getComments = wrap(async (req, res) => {
 // POST /studies/:sid/comments {targetType, targetId, content}
 exports.createComment = wrap(async (req, res) => {
     const sid = req.params.sid, b = req.body || {};
-    const { tid, owner } = await checkTarget(sid, b.targetType, b.targetId);
+    const { tid, owner, aid } = await checkTarget(sid, b.targetType, b.targetId);
     const content = str(b.content, 1000, '댓글');
     const [r] = await db.query(
         `INSERT INTO comments (study_id, target_type, target_id, user_id, content) VALUES (?, ?, ?, ?, ?)`,
         [sid, b.targetType, tid, req.user.id, content]);
-    const fed = owner && owner !== req.user.id;
+    const link = cmLink(b.targetType, aid, tid, r.insertId), fed = owner && owner !== req.user.id;
     if (fed) {
         const [[u]] = await db.query('SELECT name FROM users WHERE id = ?', [req.user.id]);
-        await notify(db, owner, sid, 'feedback', `${u.name}님이 내 제출물에 피드백을 남겼어요.`, '#tasks');
+        await notify(db, owner, sid, 'feedback', `${u.name}님이 내 제출물에 피드백을 남겼어요.`, link);
     }
     // @이름 언급 알림 (제출물 주인은 위에서 피드백 알림을 받았으니 한 번만)
-    await notifyMentions(sid, req.user.id, content, { link: cmLink(b.targetType), skip: fed ? [owner] : [] });
+    await notifyMentions(sid, req.user.id, content, { link, skip: fed ? [owner] : [] });
     res.status(201).json(await getComment(sid, r.insertId, req.user.id));
 });
 
@@ -181,7 +182,8 @@ exports.updateComment = wrap(async (req, res) => {
     const content = str((req.body || {}).content, 1000, '댓글');
     await db.query('UPDATE comments SET content = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?', [content, id]);
     // 수정하면서 새로 언급한 사람에게만 알림
-    await notifyMentions(req.params.sid, req.user.id, content, { prev: c.content, link: cmLink(c.targetType) });
+    const t = await checkTarget(req.params.sid, c.targetType, c.targetId);
+    await notifyMentions(req.params.sid, req.user.id, content, { prev: c.content, link: cmLink(c.targetType, t.aid, t.tid, id) });
     res.json(await getComment(req.params.sid, id, req.user.id));
 });
 
