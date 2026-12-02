@@ -283,10 +283,10 @@
     return members(c.p.sid).map(m => { const a = db.attendance.find(x => x.eventId == e.id && x.userId == m.userId); return { userId: m.userId, name: uname(m.userId), attended: !!a, at: a ? a.at : null }; });
   });
   const memoView = m => ({ id: m.id, date: m.date, userId: m.userId, userName: uname(m.userId), content: m.content, createdAt: m.createdAt, edited: m.updatedAt !== m.createdAt });
-  route('GET', '/studies/:sid/memos', c => { member(c, c.p.sid); const mo = c.q.month || today().slice(0, 7); return db.memos.filter(m => m.studyId == c.p.sid && m.date.startsWith(mo)).sort((a, b) => a.createdAt < b.createdAt ? -1 : 1).map(memoView); });
+  route('GET', '/studies/:sid/memos', c => { member(c, c.p.sid); const mo = c.q.month || today().slice(0, 7); return db.memos.filter(m => m.studyId == c.p.sid && m.userId == c.user.id && m.date.startsWith(mo)).sort((a, b) => a.createdAt < b.createdAt ? -1 : 1).map(memoView); });
   route('POST', '/studies/:sid/memos', c => { member(c, c.p.sid); const b = c.b || {}; const m = { id: ++db.seq, studyId: Number(c.p.sid), date: dateStr(b.date, '날짜'), userId: c.user.id, content: str(b.content, 500, '메모'), createdAt: nowISO(), updatedAt: '' }; m.updatedAt = m.createdAt; db.memos.push(m); return out(memoView(m), 201); });
   route('PATCH', '/studies/:sid/memos/:mid', c => { member(c, c.p.sid); const m = byId(db.memos, c.p.mid); if (!m || m.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '메모를 찾을 수 없어요.'); if (m.userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 메모만 수정할 수 있어요.'); m.content = str((c.b || {}).content, 500, '메모'); m.updatedAt = nowISO() + 'e'; return memoView(m); });
-  route('DELETE', '/studies/:sid/memos/:mid', c => { const me = member(c, c.p.sid); const i = db.memos.findIndex(m => m.id == c.p.mid && m.studyId == c.p.sid); if (i < 0) throw E(404, 'NOT_FOUND', '메모를 찾을 수 없어요.'); if (db.memos[i].userId != c.user.id && me.role !== 'leader') throw E(403, 'FORBIDDEN', '내가 쓴 메모만 삭제할 수 있어요.'); db.memos.splice(i, 1); return { ok: true }; });
+  route('DELETE', '/studies/:sid/memos/:mid', c => { const me = member(c, c.p.sid); const i = db.memos.findIndex(m => m.id == c.p.mid && m.studyId == c.p.sid); if (i < 0) throw E(404, 'NOT_FOUND', '메모를 찾을 수 없어요.'); if (db.memos[i].userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 메모만 삭제할 수 있어요.'); db.memos.splice(i, 1); return { ok: true }; });
 
   /* ---------- 공지 ---------- */
   const noticeView = n => ({ id: n.id, title: n.title, content: n.content, category: n.category, pinned: n.pinned, authorName: uname(n.authorId), createdAt: n.createdAt, edited: n.updatedAt !== n.createdAt });
@@ -375,18 +375,20 @@
     else throw E(422, 'VALIDATION', 'targetType 은 file, assignment, submission 중 하나예요.');
   }
   // 댓글 @이름 언급 알림 (백엔드 utils/grove.js 의 notifyMentions 와 같은 규칙)
-  function mentionNotify(c, content, prev, type, skip) {
+  // 알림을 누르면 그 댓글로 이동하는 주소 (백엔드 fileController 의 cmLink 와 같은 모양)
+  const cmLink = x => { const aid = x.targetType === 'assignment' ? x.targetId : x.targetType === 'submission' ? (byId(db.submissions, x.targetId) || {}).assignmentId : 0; return `#${x.targetType === 'file' ? 'files' : 'tasks'}:${aid || 0}:${x.targetType}:${x.targetId}:${x.id}`; };
+  function mentionNotify(c, content, prev, type, skip, link) {
     const ms = members(c.p.sid).map(m => ({ userId: m.userId, name: uname(m.userId) })), names = [...new Set(ms.map(m => m.name))].sort((a, b) => b.length - a.length);
     const find = t => { const hit = new Set(); for (let i = t.indexOf('@'); i !== -1; i = t.indexOf('@', i + 1)) { const n = names.find(x => t.slice(i + 1).startsWith(x)); if (n) hit.add(n); } return ms.filter(m => hit.has(m.name)).map(m => m.userId); };
     const before = find(prev || ''), flat = content.replace(/\s+/g, ' ').trim(), snip = flat.length > 40 ? flat.slice(0, 40) + '…' : flat;
-    find(content).filter(u => u != c.user.id && !before.includes(u) && !(skip || []).includes(u)).forEach(u => notify(u, Number(c.p.sid), 'mention', `${c.user.name}님이 댓글에서 회원님을 언급했어요: "${snip}"`, type === 'file' ? '#files' : '#tasks'));
+    find(content).filter(u => u != c.user.id && !before.includes(u) && !(skip || []).includes(u)).forEach(u => notify(u, Number(c.p.sid), 'mention', `${c.user.name}님이 댓글에서 회원님을 언급했어요: "${snip}"`, link));
   }
   route('GET', '/studies/:sid/comments', c => { member(c, c.p.sid); cmTarget(c, c.q.targetType, c.q.targetId); return db.comments.filter(x => x.studyId == c.p.sid && x.targetType === c.q.targetType && x.targetId == c.q.targetId).sort((a, b) => a.createdAt < b.createdAt ? -1 : 1).map(x => cmView(x, c.user.id)); });
   route('POST', '/studies/:sid/comments', c => { member(c, c.p.sid); const b = c.b || {}; cmTarget(c, b.targetType, b.targetId); const x = { id: ++db.seq, studyId: Number(c.p.sid), targetType: b.targetType, targetId: Number(b.targetId), userId: c.user.id, content: str(b.content, 1000, '댓글'), createdAt: nowISO(), updatedAt: '' }; x.updatedAt = x.createdAt; db.comments.push(x);
-    let fed = null; if (x.targetType === 'submission') { const s = byId(db.submissions, x.targetId); if (s.userId != c.user.id) { fed = s.userId; notify(s.userId, x.studyId, 'feedback', `${c.user.name}님이 내 제출물에 피드백을 남겼어요.`, '#tasks'); } }
-    mentionNotify(c, x.content, '', x.targetType, fed ? [fed] : []);
+    let fed = null; if (x.targetType === 'submission') { const s = byId(db.submissions, x.targetId); if (s.userId != c.user.id) { fed = s.userId; notify(s.userId, x.studyId, 'feedback', `${c.user.name}님이 내 제출물에 피드백을 남겼어요.`, cmLink(x)); } }
+    mentionNotify(c, x.content, '', x.targetType, fed ? [fed] : [], cmLink(x));
     return out(cmView(x, c.user.id), 201); });
-  route('PATCH', '/studies/:sid/comments/:id', c => { member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 수정할 수 있어요.'); const prev = x.content; x.content = str((c.b || {}).content, 1000, '댓글'); x.updatedAt = nowISO() + 'e'; mentionNotify(c, x.content, prev, x.targetType); return cmView(x, c.user.id); });
+  route('PATCH', '/studies/:sid/comments/:id', c => { member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id) throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 수정할 수 있어요.'); const prev = x.content; x.content = str((c.b || {}).content, 1000, '댓글'); x.updatedAt = nowISO() + 'e'; mentionNotify(c, x.content, prev, x.targetType, [], cmLink(x)); return cmView(x, c.user.id); });
   route('DELETE', '/studies/:sid/comments/:id', c => { const me = member(c, c.p.sid); const x = byId(db.comments, c.p.id); if (!x || x.studyId != c.p.sid) throw E(404, 'NOT_FOUND', '댓글을 찾을 수 없어요.'); if (x.userId != c.user.id && me.role !== 'leader') throw E(403, 'FORBIDDEN', '내가 쓴 댓글만 삭제할 수 있어요.'); db.comments.splice(db.comments.indexOf(x), 1); return { ok: true }; });
 
   /* ---------- 학습 타이머 기록 ---------- */

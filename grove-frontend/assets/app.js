@@ -50,12 +50,26 @@
 
   /* ---------- 화면 이동 ---------- */
   async function go(keep) {
-    const id = (location.hash || '#home').slice(1), page = G.pages[id] ? id : 'home', view = $('#view'), y = keep ? window.scrollY : 0;
+    // 알림 링크는 '#화면:과제ID:대상종류:대상ID:댓글ID' 모양이라 ':' 앞이 화면 이름이에요
+    const [id, aid, jt, ji, jc] = (location.hash || '#home').slice(1).split(':'), page = G.pages[id] ? id : 'home', view = $('#view'), y = keep ? window.scrollY : 0;
+    const jump = jt ? { type: jt, tid: ji, cid: jc } : null;
+    if (jump) { if (page === 'tasks' && +aid) S.aid = +aid; if (page === 'files') S.files = { q: '', type: '' }; history.replaceState(null, '', '#' + page); }
     G.timers.filter(t => t.page).forEach(t => clearInterval(t.id)); G.timers = G.timers.filter(t => !t.page);
     S.page = page; document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === page));
     if (!keep) view.innerHTML = '<div class="empty">불러오는 중…</div>';
     try { await G.pages[page](view); } catch (e) { view.innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn o" data-act="retry">다시 시도</button></div>`; }
     window.scrollTo(0, y); counts();
+    view.querySelectorAll('.cbox[data-auto]').forEach(b => loadComments(b)); // 과제 전체 댓글은 바로 펼쳐요
+    if (jump) jumpTo(jump);
+  }
+  // 알림에서 넘어오면: 그 글의 댓글을 펼치고, 해당 댓글로 스크롤해서 잠깐 강조해요
+  async function jumpTo(j) {
+    const box = $(`.cbox[data-t="${j.type}"][data-i="${j.tid}"]`);
+    if (!box) return G.toast('글을 찾을 수 없어요. 삭제됐을 수 있어요.');
+    await loadComments(box);
+    const target = (j.cid && $('#cm-' + j.cid)) || box.closest('.card') || box;
+    if (target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('hl'); setTimeout(() => target.classList.remove('hl'), 2500);
   }
   G.refresh = () => go(true);
   window.addEventListener('hashchange', () => go());
@@ -117,9 +131,9 @@
     <div class="stack"><div class="card"><h2>${G.md(sel)} 모임</h2>
       ${se.length ? se.map(e => `<div class="dayb"><div class="row sp"><b>${esc(e.title)}</b>${!G.needAttend(e) ? '<span class="tag">출석 없음</span>' : e.myAttended ? '<span class="tag g">출석 완료</span>' : e.date < T ? '<span class="tag a">결석</span>' : ''}</div><div class="mut">${G.timeRange(e)} · ${esc(e.place || '장소 미정')}</div>${e.description ? `<p style="margin:6px 0 0">${nl(e.description)}</p>` : ''}
         <div class="row wrap" style="margin-top:8px">${G.canAttend(e, T) ? `<button class="btn sm" data-act="attend" data-id="${e.id}">출석하기</button>${G.attendHint(e)}` : ''}${hook('calEventAdmin', e)}</div></div>`).join('') : empty('이 날은 모임이 없어요.')}</div>
-    <div class="card"><h2>${G.md(sel)} 메모 <span class="mut">(모두가 쓸 수 있어요)</span></h2>
-      ${sm.length ? sm.map(x => `<div class="cm"><span class="av">${esc(x.userName.slice(0, 1))}</span><div style="flex:1"><b>${esc(x.userName)}</b> <span class="mut">${G.ago(x.createdAt)}${x.edited ? ' · 수정됨' : ''}</span><p>${nl(x.content)}</p>${x.userId === S.me.id ? `<button class="lk" data-act="memoEdit" data-id="${x.id}" data-c="${esc(x.content)}">수정</button> <button class="lk" data-act="memoDel" data-id="${x.id}">삭제</button>` : isLead() ? `<button class="lk" data-act="memoDel" data-id="${x.id}">삭제</button>` : ''}</div></div>`).join('') : '<div class="mut" style="margin:10px 0">아직 메모가 없어요.</div>'}
-      <textarea id="memoIn" maxlength="500" placeholder="이 날의 메모를 남겨 보세요" aria-label="메모 입력"></textarea><button class="btn" style="margin-top:8px" data-act="memoAdd">메모 남기기</button></div></div></div>`;
+    <div class="card"><h2>${G.md(sel)} 메모 <span class="mut">(나만 볼 수 있어요)</span></h2>
+      ${sm.length ? sm.map(x => `<div class="cm"><span class="av">${esc(x.userName.slice(0, 1))}</span><div style="flex:1"><b>${esc(x.userName)}</b> <span class="mut">${G.ago(x.createdAt)}${x.edited ? ' · 수정됨' : ''}</span><p>${nl(x.content)}</p>${x.userId === S.me.id ? `<button class="lk" data-act="memoEdit" data-id="${x.id}" data-c="${esc(x.content)}">수정</button> <button class="lk" data-act="memoDel" data-id="${x.id}">삭제</button>` : ''}</div></div>`).join('') : '<div class="mut" style="margin:10px 0">아직 메모가 없어요.</div>'}
+      <textarea id="memoIn" maxlength="500" placeholder="이 날의 메모를 남겨 보세요 (다른 사람에게는 보이지 않아요)" aria-label="메모 입력"></textarea><button class="btn" style="margin-top:8px" data-act="memoAdd">메모 남기기</button></div></div></div>`;
   };
 
   /* ============================================================
@@ -220,7 +234,7 @@
     const t = box.dataset.t, i = box.dataset.i;
     let list; try { list = await G.get(P(`/comments?targetType=${t}&targetId=${i}`)); } catch (e) { box.innerHTML = `<div class="mut">${esc(e.message)}</div>`; return; }
     box.hidden = false;
-    box.innerHTML = (list.length ? list.map(c => `<div class="cm"><span class="av">${esc(c.userName.slice(0, 1))}</span><div style="flex:1"><b>${esc(c.userName)}</b> <span class="mut">${G.ago(c.createdAt)}${c.edited ? ' · 수정됨' : ''}</span><p>${mention(c.content)}</p>${c.mine ? `<button class="lk" data-act="cmEdit" data-id="${c.id}" data-c="${esc(c.content)}">수정</button> <button class="lk" data-act="cmDel" data-id="${c.id}">삭제</button>` : isLead() ? `<button class="lk" data-act="cmDel" data-id="${c.id}">삭제</button>` : ''}</div></div>`).join('') : '<div class="mut" style="margin:8px 0">아직 댓글이 없어요.</div>') + `<div class="row" style="align-items:flex-end"><textarea maxlength="1000" placeholder="댓글을 남겨 보세요 (@이름으로 언급할 수 있어요)" aria-label="댓글 입력" style="min-height:44px"></textarea><button class="btn sm" data-act="cmAdd">등록</button></div>`;
+    box.innerHTML = (list.length ? list.map(c => `<div class="cm" id="cm-${c.id}"><span class="av">${esc(c.userName.slice(0, 1))}</span><div style="flex:1"><b>${esc(c.userName)}</b> <span class="mut">${G.ago(c.createdAt)}${c.edited ? ' · 수정됨' : ''}</span><p>${mention(c.content)}</p>${c.mine ? `<button class="lk" data-act="cmEdit" data-id="${c.id}" data-c="${esc(c.content)}">수정</button> <button class="lk" data-act="cmDel" data-id="${c.id}">삭제</button>` : isLead() ? `<button class="lk" data-act="cmDel" data-id="${c.id}">삭제</button>` : ''}</div></div>`).join('') : '<div class="mut" style="margin:8px 0">아직 댓글이 없어요.</div>') + `<div class="row" style="align-items:flex-end"><textarea maxlength="1000" placeholder="댓글을 남겨 보세요 (@이름으로 언급할 수 있어요)" aria-label="댓글 입력" style="min-height:44px"></textarea><button class="btn sm" data-act="cmAdd">등록</button></div>`;
   }
   G.loadComments = loadComments;
 

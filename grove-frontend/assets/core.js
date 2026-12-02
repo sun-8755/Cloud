@@ -57,8 +57,10 @@
     const p = await G.post(`/studies/${studyId}/uploads/presign`, { fileName: file.name, size: file.size, contentType: file.type || 'application/octet-stream', purpose });
     if (cfg.USE_MOCK) await window.GroveMock.putBlob(p.uploadUrl, file);
     else {
-      const r = await fetch(p.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }).catch(() => null);
-      if (!r || !r.ok) throw new Error('파일 업로드에 실패했어요. S3 CORS 설정을 확인해 주세요.');
+      const r = await fetch(p.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }).catch(e => { console.error('S3 업로드 요청 실패(CORS일 가능성):', e); return null; });
+      // r 이 없으면 브라우저가 막은 것(CORS), r.status 가 있으면 S3 가 거절한 것이에요. 원인 찾기 쉽게 구분해서 알려 줘요.
+      if (!r) throw new Error('파일 업로드에 실패했어요. (S3 CORS 설정에 이 사이트 주소가 허용돼 있는지 확인해 주세요)');
+      if (!r.ok) { console.error('S3 업로드 거절:', r.status, await r.text().catch(() => '')); throw new Error(`파일 업로드에 실패했어요. (S3 응답 ${r.status})`); }
     }
     return { fileKey: p.fileKey, fileName: file.name, size: file.size };
   };

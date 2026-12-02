@@ -77,3 +77,5 @@ main{padding:28px 36px 60px;max-width:1180px;width:100%}
 @media(max-width:860px){.g3{grid-template-columns:1fr}.pop{right:-40px}}
 /* 댓글 @언급 자동완성 */
 .mnt{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mnt button{border:1px solid var(--line);background:var(--pb);color:var(--pri);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:700}
+/* 알림에서 이동한 댓글 강조 */
+.hl{outline:2px solid var(--pri);outline-offset:4px;border-radius:10px;transition:outline-color .4s}
