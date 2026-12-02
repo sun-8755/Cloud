@@ -15,7 +15,17 @@ const load = () => {
         try {
             const s3 = require('@aws-sdk/client-s3');
             const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
-            sdk = { s3, getSignedUrl, client: new s3.S3Client({ region: process.env.AWS_REGION || 'ap-northeast-2' }) };
+            // ※ SDK v3 최신 버전은 업로드 주소에 '빈 파일 기준 체크섬'을 자동으로 붙여서,
+            //   브라우저가 실제 파일을 올리면 S3가 400(BadDigest/서명 불일치)으로 거절해요.
+            //   필요할 때만 체크섬을 쓰도록 꺼 둬야 presigned PUT 업로드가 돼요.
+            sdk = {
+                s3, getSignedUrl,
+                client: new s3.S3Client({
+                    region: process.env.AWS_REGION || 'ap-northeast-2',
+                    requestChecksumCalculation: 'WHEN_REQUIRED',
+                    responseChecksumValidation: 'WHEN_REQUIRED'
+                })
+            };
         } catch (e) {
             throw E(400, 'NOT_CONFIGURED', '서버에 S3 라이브러리가 설치되지 않았어요. (npm install 필요)');
         }
